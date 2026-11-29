@@ -10,6 +10,7 @@ const router = Router();
 
 const COUPON_EDITORS = [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.MANAGER];
 
+router.get("/", couponController.getPublicCoupons);
 router.post("/apply", validateRequest(applyCouponSchema), couponController.applyCoupon);
 router.post("/", Authentication(...COUPON_EDITORS), validateRequest(createCouponSchema), couponController.createCoupon);
 router.get("/admin", Authentication(...COUPON_EDITORS), couponController.getAllCoupons);

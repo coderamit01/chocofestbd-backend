@@ -8,6 +8,7 @@ const faqSelect = {
     id: true,
     question: true,
     answer: true,
+    topic: true,
     sortOrder: true,
     isActive: true,
     createdAt: true,
@@ -91,7 +92,7 @@ export const faqService = {
     getPublicFaqs: async () => {
         return prisma.faq.findMany({
             where: { isActive: true },
-            select: { id: true, question: true, answer: true, sortOrder: true },
+            select: { id: true, question: true, answer: true, topic: true, sortOrder: true },
             orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         });
     },

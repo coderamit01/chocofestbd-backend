@@ -13,6 +13,7 @@ model Coupon {
   expiresAt         DateTime?
   isActive          Boolean          @default(true)
   excludeSaleItems  Boolean          @default(false)
+  isPublic          Boolean          @default(false)
   products          CouponProduct[]
   categories        CouponCategory[]
   orders            Order[]
@@ -21,6 +22,7 @@ model Coupon {
   updatedAt         DateTime         @updatedAt
 
   @@index([isActive, deletedAt, expiresAt])
+  @@index([isPublic, isActive, deletedAt])
   @@map("coupons")
 }
 

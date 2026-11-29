@@ -10,6 +10,8 @@ export const faqIdParamSchema = z.object({
     faqId: z.string({ error: "FAQ id is required" }).trim().min(1, { error: "FAQ id is required" }),
 });
 
+export const FAQ_TOPICS = ["Delivery", "Payment", "Products", "Returns", "Gifting"] as const;
+
 const faqFields = {
     question: z
         .string({ error: "Question is required" })
@@ -21,6 +23,7 @@ const faqFields = {
         .trim()
         .min(2, { error: "Answer must be at least 2 characters" })
         .max(5000, { error: "Answer must be at most 5000 characters" }),
+    topic: z.enum(FAQ_TOPICS, { error: `Topic must be one of ${FAQ_TOPICS.join(", ")}` }).nullable(),
     sortOrder: z
         .number({ error: "Sort order must be a number" })
         .int({ error: "Sort order must be a whole number" })
@@ -32,6 +35,7 @@ export const createFaqSchema = z.strictObject(
     {
         question: faqFields.question,
         answer: faqFields.answer,
+        topic: faqFields.topic.exactOptional(),
         sortOrder: faqFields.sortOrder.exactOptional(),
         isActive: faqFields.isActive.exactOptional(),
     },
@@ -43,6 +47,7 @@ export const updateFaqSchema = z
         {
             question: faqFields.question.exactOptional(),
             answer: faqFields.answer.exactOptional(),
+            topic: faqFields.topic.exactOptional(),
             sortOrder: faqFields.sortOrder.exactOptional(),
             isActive: faqFields.isActive.exactOptional(),
         },

@@ -30,10 +30,24 @@ const couponListSelect = {
     expiresAt: true,
     isActive: true,
     excludeSaleItems: true,
+    isPublic: true,
     deletedAt: true,
     createdAt: true,
     updatedAt: true,
     _count: { select: { products: true, categories: true, orders: true } },
+} satisfies Prisma.CouponSelect;
+
+const publicCouponSelect = {
+    id: true,
+    code: true,
+    discountType: true,
+    scope: true,
+    discountValue: true,
+    maxDiscountAmount: true,
+    minOrderAmount: true,
+    expiresAt: true,
+    usageLimit: true,
+    usedCount: true,
 } satisfies Prisma.CouponSelect;
 
 const couponDetailSelect = {
@@ -220,6 +234,28 @@ const couponOrderTotals = async (where: Prisma.OrderWhereInput) => {
 const USES_CHART_DAYS = 14;
 
 export const couponService = {
+    getPublicCoupons: async () => {
+        const now = new Date();
+
+        const coupons = await prisma.coupon.findMany({
+            where: {
+                isPublic: true,
+                isActive: true,
+                deletedAt: null,
+                AND: [
+                    { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+                    { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+                ],
+            },
+            select: publicCouponSelect,
+            orderBy: [{ createdAt: "desc" }],
+        });
+
+        return coupons
+            .filter((coupon) => coupon.usageLimit === null || coupon.usedCount < coupon.usageLimit)
+            .map(({ usageLimit: _usageLimit, usedCount: _usedCount, ...coupon }) => coupon);
+    },
+
     createCoupon: async (payload: CreateCouponPayload) => {
         const { productIds = [], categoryIds = [], ...data } = payload;
         const scope = data.scope ?? CouponScope.ALL;

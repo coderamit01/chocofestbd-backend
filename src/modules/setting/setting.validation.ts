@@ -62,6 +62,36 @@ const html = (label: string) => text(label, 50000).transform(sanitizeHtml);
 const flag = (label: string, fallback: boolean) =>
     z.boolean({ error: `${label} must be true or false` }).default(fallback);
 
+export const STOREFRONT_ICONS = [
+    "shield", "truck", "cash", "box", "refresh", "lock", "percent", "gift", "heart", "star", "clock", "phone",
+    "home", "grid", "user", "send", "chat", "verified", "flame", "bag", "cart", "products",
+] as const;
+
+const linkHref = (label: string) =>
+    z
+        .string({ error: `${label} must be a string` })
+        .trim()
+        .min(1, { error: `${label} is required` })
+        .max(300, { error: `${label} must be at most 300 characters` })
+        .refine((value) => value.startsWith("/") || (URL.canParse(value) && /^https?:\/\//i.test(value)), {
+            error: `${label} must start with / or be a valid http or https link`,
+        });
+
+const requiredText = (label: string, max: number) =>
+    z
+        .string({ error: `${label} must be a string` })
+        .trim()
+        .min(1, { error: `${label} is required` })
+        .max(max, { error: `${label} must be at most ${max} characters` });
+
+const listOf = <T extends z.ZodType>(item: T, label: string, max: number, fallback: z.input<T>[]) =>
+    z
+        .array(item, { error: `${label} must be a list` })
+        .max(max, { error: `At most ${max} ${label.toLowerCase()} are allowed` })
+        .default(fallback as never);
+
+const iconField = z.enum(STOREFRONT_ICONS, { error: "Choose an icon from the list" });
+
 type Shape = Record<string, z.ZodType>;
 
 const objectOf = <T extends Shape>(shape: T, strict: boolean) =>
@@ -108,6 +138,140 @@ const bankTransfer = (strict: boolean) =>
             error: "Bank name, account name and account number are required when bank transfer is enabled",
         })
         .prefault({});
+
+const storefrontLink = (strict: boolean) =>
+    objectOf(
+        { label: requiredText("Link label", 40), href: linkHref("Link"), tag: text("Link tag", 12) },
+        strict,
+    );
+
+const trustItem = (strict: boolean) =>
+    objectOf(
+        { icon: iconField, title: requiredText("Badge title", 60), description: text("Badge description", 120) },
+        strict,
+    );
+
+const buildStorefront = (strict: boolean) =>
+    objectOf(
+        {
+            announcements: listOf(requiredText("Announcement", 160), "Announcements", 8, [
+                "Free delivery inside Dhaka on orders over ৳1,500",
+                "Cash on delivery all over Bangladesh — pay when it arrives",
+                "Use code CHOCO10 for 10% off your first order",
+            ]),
+            announcementTrust: text("Announcement trust text", 100, "100% authentic · Cash on delivery"),
+            popularSearches: listOf(requiredText("Popular search", 40), "Popular searches", 10, [
+                "Lindt",
+                "Ferrero Rocher",
+                "KitKat",
+                "Gift box",
+                "Dark chocolate",
+            ]),
+            headerLinks: listOf(storefrontLink(strict), "Header links", 10, [
+                { label: "Home", href: "/", tag: "" },
+                { label: "Chocolates", href: "/category/chocolate", tag: "" },
+                { label: "Gift boxes", href: "/category/gift-boxes", tag: "" },
+                { label: "Offers", href: "/offers", tag: "Hot" },
+                { label: "Brands", href: "/brands", tag: "" },
+                { label: "New arrivals", href: "/new-arrivals", tag: "" },
+                { label: "Blog", href: "/blog", tag: "" },
+            ]),
+            mobileLinks: listOf(
+                objectOf(
+                    {
+                        label: requiredText("Link label", 40),
+                        href: linkHref("Link"),
+                        icon: iconField,
+                        tag: text("Link tag", 12),
+                    },
+                    strict,
+                ),
+                "Mobile menu links",
+                8,
+                [
+                    { label: "Offers", href: "/offers", icon: "percent", tag: "Hot" },
+                    { label: "Gift boxes", href: "/category/gift-boxes", icon: "gift", tag: "" },
+                    { label: "Track order", href: "/track-order", icon: "truck", tag: "" },
+                    { label: "Wishlist", href: "/wishlist", icon: "heart", tag: "" },
+                ],
+            ),
+            footerGroups: listOf(
+                objectOf(
+                    {
+                        heading: requiredText("Column heading", 40),
+                        links: listOf(
+                            objectOf({ label: requiredText("Link label", 40), href: linkHref("Link") }, strict),
+                            "Column links",
+                            10,
+                            [],
+                        ),
+                    },
+                    strict,
+                ),
+                "Footer columns",
+                4,
+                [
+                    {
+                        heading: "Shop",
+                        links: [
+                            { label: "Chocolates", href: "/category/chocolates" },
+                            { label: "Gift boxes", href: "/category/gift-boxes" },
+                            { label: "Offers", href: "/offers" },
+                            { label: "New arrivals", href: "/new-arrivals" },
+                            { label: "All brands", href: "/brands" },
+                        ],
+                    },
+                    {
+                        heading: "Help",
+                        links: [
+                            { label: "Track order", href: "/track-order" },
+                            { label: "Delivery info", href: "/delivery" },
+                            { label: "Returns & refunds", href: "/returns" },
+                            { label: "FAQ", href: "/faq" },
+                        ],
+                    },
+                    {
+                        heading: "Company",
+                        links: [
+                            { label: "About us", href: "/about" },
+                            { label: "Corporate gifting", href: "/corporate-gifting" },
+                            { label: "Blog", href: "/blog" },
+                            { label: "Careers", href: "/careers" },
+                        ],
+                    },
+                ],
+            ),
+            trustItems: listOf(trustItem(strict), "Trust badges", 6, [
+                { icon: "shield", title: "100% authentic", description: "Sourced from official importers" },
+                { icon: "truck", title: "Delivery in 64 districts", description: "Same day in Dhaka before 12 PM" },
+                { icon: "cash", title: "Cash on delivery", description: "Pay when it reaches you" },
+                { icon: "box", title: "Cool-packed", description: "Insulated so nothing melts" },
+                { icon: "refresh", title: "Easy returns", description: "Damaged? Replaced in 3 days" },
+            ]),
+            productTrustItems: listOf(trustItem(strict), "Product page badges", 4, [
+                { icon: "shield", title: "100% authentic", description: "Official importer" },
+                { icon: "cash", title: "Cash on delivery", description: "Pay at your door" },
+                { icon: "lock", title: "Secure payment", description: "SSL encrypted" },
+            ]),
+            homeRails: listOf(
+                objectOf(
+                    {
+                        title: requiredText("Section title", 60),
+                        category: requiredText("Category slug", 120),
+                        moreLabel: text("View all label", 40, "View all"),
+                    },
+                    strict,
+                ),
+                "Home sections",
+                6,
+                [
+                    { title: "Lindt Collections", category: "lindt", moreLabel: "View all Lindt" },
+                    { title: "Kitkat Collections", category: "kitkat", moreLabel: "View all" },
+                ],
+            ),
+        },
+        strict,
+    );
 
 const buildSchemas = (strict: boolean) => ({
     general: objectOf(
@@ -208,6 +372,7 @@ const buildSchemas = (strict: boolean) => ({
         },
         strict,
     ),
+    storefront: buildStorefront(strict),
     legal: objectOf(
         {
             terms: html("Terms"),
@@ -236,6 +401,7 @@ export const SETTING_IMAGE_FIELDS = {
     maintenance: [],
     notifications: [],
     numbering: [],
+    storefront: [],
     legal: [],
 } as const satisfies Record<SettingGroup, readonly string[]>;
 

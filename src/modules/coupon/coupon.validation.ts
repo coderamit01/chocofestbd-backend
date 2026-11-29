@@ -65,6 +65,7 @@ const couponFields = {
     expiresAt: dateField("Expiry date"),
     isActive: z.boolean({ error: "isActive must be true or false" }).exactOptional(),
     excludeSaleItems: z.boolean({ error: "excludeSaleItems must be true or false" }).exactOptional(),
+    isPublic: z.boolean({ error: "isPublic must be true or false" }).exactOptional(),
     productIds: idListField("Product"),
     categoryIds: idListField("Category"),
 };

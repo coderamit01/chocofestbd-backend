@@ -7,6 +7,17 @@ import { couponService } from "./coupon.service";
 import { couponIdParamSchema, getAllCouponsQuerySchema, getCouponOrdersQuerySchema } from "./coupon.validation";
 
 export const couponController = {
+    getPublicCoupons: catchAsync(async (_req: Request, res: Response) => {
+        const coupons = await couponService.getPublicCoupons();
+
+        sendResponse(res, {
+            statusCode: 200,
+            success: true,
+            message: "Coupons retrieved successfully",
+            data: coupons,
+        });
+    }),
+
     createCoupon: catchAsync(async (req: Request, res: Response) => {
         const coupon = await couponService.createCoupon(req.body);
 

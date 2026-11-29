@@ -175,13 +175,14 @@ export const settingService = {
     },
 
     getPublicSettings: async () => {
-        const [general, social, seo, payment, inventory, maintenance] = await Promise.all([
+        const [general, social, seo, payment, inventory, maintenance, storefront] = await Promise.all([
             loadGroup("general"),
             loadGroup("social"),
             loadGroup("seo"),
             loadGroup("payment"),
             loadGroup("inventory"),
             loadGroup("maintenance"),
+            loadGroup("storefront"),
         ]);
 
         const paymentLogo = (field: string) => getFileUrl(payment.images[field]);
@@ -207,10 +208,16 @@ export const settingService = {
                 showStockCount: inventory.value.showStockCount,
             },
             maintenance: maintenance.value,
+            storefront: storefront.value,
         };
     },
 
     getLegalPages: async () => {
-        return (await loadGroup("legal")).value;
+        const [legal, row] = await Promise.all([
+            loadGroup("legal"),
+            prisma.setting.findUnique({ where: { key: "legal" }, select: { updatedAt: true } }),
+        ]);
+
+        return { ...legal.value, updatedAt: row?.updatedAt ?? null };
     },
 };

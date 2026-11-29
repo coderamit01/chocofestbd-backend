@@ -2,6 +2,7 @@ model Faq {
   id        String   @id @default(uuid(7))
   question  String
   answer    String   @db.Text
+  topic     String?
   sortOrder Int      @default(0)
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
