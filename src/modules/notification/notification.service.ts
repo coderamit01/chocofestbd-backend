@@ -4,7 +4,7 @@ import type { Prisma } from "../../generated/prisma/client";
 import { getPagination, paginationMeta } from "../../shared/pagination";
 import { envVars } from "../../config/env";
 import { NotificationSeverity } from "../../generated/prisma/enums";
-import { escapeTelegramHtml, isTelegramConfigured, sendTelegramMessage } from "../../lib/telegram";
+import { escapeTelegramHtml, getTelegramCredentials, sendTelegramMessage, type TelegramCredentials } from "../../lib/telegram";
 import { getSetting } from "../setting/setting.service";
 import { NOTIFICATION_TYPES, type NotificationType } from "./notification.constant";
 import type { GetMyNotificationsQuery } from "./notification.validation";
@@ -95,13 +95,15 @@ const formatTelegramMessage = (type: NotificationType, payload: NotifyPayload) =
 };
 
 const sendTelegram = async (type: NotificationType, payload: NotifyPayload) => {
-    if (!isTelegramConfigured()) return;
-
     const settings = await getSetting("notifications");
 
     if (!settings.telegramEnabled || !settings.events[type].telegram) return;
 
-    await sendTelegramMessage(formatTelegramMessage(type, payload));
+    const credentials = await getTelegramCredentials();
+
+    if (!credentials) return;
+
+    await sendTelegramMessage(formatTelegramMessage(type, payload), credentials);
 };
 
 export const notify = async (type: NotificationType, payload: NotifyPayload) => {
@@ -199,9 +201,11 @@ export const notificationService = {
         return { updated: count };
     },
 
-    sendTelegramTest: async (senderName: string) => {
+    /** Uses the values typed in the form when given, so they can be tested before saving. */
+    sendTelegramTest: async (senderName: string, credentials?: TelegramCredentials) => {
         await sendTelegramMessage(
             `✅ <b>Telegram is connected</b>\n\nTest message sent by ${escapeTelegramHtml(senderName)} from the ChocoFest BD dashboard.`,
+            credentials,
         );
 
         return { sent: true };

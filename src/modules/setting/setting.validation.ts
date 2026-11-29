@@ -1,6 +1,6 @@
 import * as z from "zod";
-import createDOMPurify, { type DOMPurify } from "dompurify";
-import { JSDOM } from "jsdom";
+import { envVars } from "../../config/env";
+import { sanitizeHtml } from "../../lib/sanitize-html";
 import { NOTIFICATION_TYPE_KEYS, type NotificationType } from "../notification/notification.constant";
 
 const TELEGRAM_DEFAULTS: Record<NotificationType, boolean> = {
@@ -10,7 +10,6 @@ const TELEGRAM_DEFAULTS: Record<NotificationType, boolean> = {
     "stock.low": false,
     "stock.out": true,
     "review.pending": false,
-    "system.error": true,
 };
 
 const unrecognizedKeysError = {
@@ -18,14 +17,11 @@ const unrecognizedKeysError = {
         issue.code === "unrecognized_keys" ? `Field not allowed: ${issue.keys.join(", ")}` : undefined,
 };
 
-let htmlPurifier: DOMPurify | undefined;
-
-const sanitizeHtml = (value: string) => {
-    htmlPurifier ??= createDOMPurify(new JSDOM("").window);
-    return htmlPurifier.sanitize(value, { USE_PROFILES: { html: true } });
-};
-
 const BD_PHONE = /^01[3-9]\d{8}$/;
+
+export const TELEGRAM_TOKEN = /^\d+:[\w-]+$/;
+
+export const TELEGRAM_CHAT_ID = /^-?\d+$/;
 
 const text = (label: string, max: number, fallback = "") =>
     z
@@ -139,11 +135,139 @@ const bankTransfer = (strict: boolean) =>
         })
         .prefault({});
 
-const storefrontLink = (strict: boolean) =>
+export const SHOP_BY_CATEGORY_MAX = 20;
+
+export const MENU_ITEM_TYPES = ["CATEGORY", "PAGE", "CUSTOM"] as const;
+
+export type MenuItemType = (typeof MENU_ITEM_TYPES)[number];
+
+const MENU_ITEM_LIMITS = { header: 40, footer: 12 };
+
+const menuItem = (strict: boolean) =>
     objectOf(
-        { label: requiredText("Link label", 40), href: linkHref("Link"), tag: text("Link tag", 12) },
+        {
+            id: requiredText("Menu item id", 40),
+            label: requiredText("Label", 40),
+            type: z.enum(MENU_ITEM_TYPES, { error: "Menu item type must be CATEGORY, PAGE or CUSTOM" }).default("CUSTOM"),
+            categoryId: z.string({ error: "Category must be a string" }).trim().max(60).nullable().default(null),
+            url: linkHref("URL"),
+            level: z
+                .number({ error: "Level must be a number" })
+                .int({ error: "Level must be 0 or 1" })
+                .min(0, { error: "Level must be 0 or 1" })
+                .max(1, { error: "Level must be 0 or 1" })
+                .default(0),
+            badge: text("Badge", 8),
+            newTab: flag("Open in a new tab", false),
+            visible: flag("Visible on website", true),
+        },
+        strict,
+    ).refine((item) => item.type !== "CATEGORY" || !!item.categoryId, {
+        path: ["categoryId"],
+        error: "Pick the category this item links to",
+    });
+
+type DefaultMenuItem = [label: string, type: MenuItemType, url: string, badge?: string];
+
+const defaultItems = (prefix: string, items: DefaultMenuItem[]) =>
+    items.map(([label, type, url, badge = ""], index) => ({
+        id: `${prefix}-${index + 1}`,
+        label,
+        type,
+        categoryId: null,
+        url,
+        level: 0,
+        badge,
+        newTab: false,
+        visible: true,
+    }));
+
+const headerMenu = (strict: boolean) =>
+    objectOf(
+        {
+            items: listOf(
+                menuItem(strict),
+                "Header menu items",
+                MENU_ITEM_LIMITS.header,
+                defaultItems("header", [
+                    ["Home", "PAGE", "/"],
+                    ["Chocolates", "CUSTOM", "/category/chocolate"],
+                    ["Gift boxes", "CUSTOM", "/category/gift-boxes"],
+                    ["Offers", "PAGE", "/offers", "Hot"],
+                    ["Brands", "CUSTOM", "/brands"],
+                    ["New arrivals", "CUSTOM", "/new-arrivals"],
+                    ["Blog", "CUSTOM", "/blog"],
+                ]),
+            ),
+        },
+        strict,
+    )
+        .refine((menu) => (menu.items[0]?.level ?? 0) === 0, {
+            path: ["items", 0, "level"],
+            error: "The first item can't be a dropdown item",
+        })
+        .prefault({});
+
+const footerColumn = (strict: boolean, title: string, items: DefaultMenuItem[], prefix: string) =>
+    objectOf(
+        {
+            title: requiredText("Column heading", 40).default(title),
+            visible: flag("Show this column", true),
+            items: listOf(menuItem(strict), "Column links", MENU_ITEM_LIMITS.footer, defaultItems(prefix, items)),
+        },
+        strict,
+    )
+        .refine((column) => column.items.every((item) => item.level === 0 && !item.badge), {
+            path: ["items"],
+            error: "Footer links can't have dropdown items or badges",
+        })
+        .prefault({});
+
+const buildMenus = (strict: boolean) =>
+    objectOf(
+        {
+            header: headerMenu(strict),
+            footer1: footerColumn(
+                strict,
+                "Shop",
+                [
+                    ["Chocolates", "CUSTOM", "/category/chocolates"],
+                    ["Gift boxes", "CUSTOM", "/category/gift-boxes"],
+                    ["Offers", "PAGE", "/offers"],
+                    ["New arrivals", "CUSTOM", "/new-arrivals"],
+                    ["All brands", "CUSTOM", "/brands"],
+                ],
+                "footer1",
+            ),
+            footer2: footerColumn(
+                strict,
+                "Help",
+                [
+                    ["Track order", "PAGE", "/track-order"],
+                    ["Delivery info", "PAGE", "/delivery"],
+                    ["Returns & refunds", "PAGE", "/returns"],
+                    ["FAQ", "PAGE", "/faq"],
+                ],
+                "footer2",
+            ),
+            footer3: footerColumn(
+                strict,
+                "Company",
+                [
+                    ["About us", "CUSTOM", "/about"],
+                    ["Corporate gifting", "CUSTOM", "/corporate-gifting"],
+                    ["Blog", "CUSTOM", "/blog"],
+                    ["Careers", "CUSTOM", "/careers"],
+                ],
+                "footer3",
+            ),
+        },
         strict,
     );
+
+export const MENU_LOCATIONS = ["header", "footer1", "footer2", "footer3"] as const;
+
+export type MenuLocation = (typeof MENU_LOCATIONS)[number];
 
 const trustItem = (strict: boolean) =>
     objectOf(
@@ -167,15 +291,6 @@ const buildStorefront = (strict: boolean) =>
                 "Gift box",
                 "Dark chocolate",
             ]),
-            headerLinks: listOf(storefrontLink(strict), "Header links", 10, [
-                { label: "Home", href: "/", tag: "" },
-                { label: "Chocolates", href: "/category/chocolate", tag: "" },
-                { label: "Gift boxes", href: "/category/gift-boxes", tag: "" },
-                { label: "Offers", href: "/offers", tag: "Hot" },
-                { label: "Brands", href: "/brands", tag: "" },
-                { label: "New arrivals", href: "/new-arrivals", tag: "" },
-                { label: "Blog", href: "/blog", tag: "" },
-            ]),
             mobileLinks: listOf(
                 objectOf(
                     {
@@ -193,52 +308,6 @@ const buildStorefront = (strict: boolean) =>
                     { label: "Gift boxes", href: "/category/gift-boxes", icon: "gift", tag: "" },
                     { label: "Track order", href: "/track-order", icon: "truck", tag: "" },
                     { label: "Wishlist", href: "/wishlist", icon: "heart", tag: "" },
-                ],
-            ),
-            footerGroups: listOf(
-                objectOf(
-                    {
-                        heading: requiredText("Column heading", 40),
-                        links: listOf(
-                            objectOf({ label: requiredText("Link label", 40), href: linkHref("Link") }, strict),
-                            "Column links",
-                            10,
-                            [],
-                        ),
-                    },
-                    strict,
-                ),
-                "Footer columns",
-                4,
-                [
-                    {
-                        heading: "Shop",
-                        links: [
-                            { label: "Chocolates", href: "/category/chocolates" },
-                            { label: "Gift boxes", href: "/category/gift-boxes" },
-                            { label: "Offers", href: "/offers" },
-                            { label: "New arrivals", href: "/new-arrivals" },
-                            { label: "All brands", href: "/brands" },
-                        ],
-                    },
-                    {
-                        heading: "Help",
-                        links: [
-                            { label: "Track order", href: "/track-order" },
-                            { label: "Delivery info", href: "/delivery" },
-                            { label: "Returns & refunds", href: "/returns" },
-                            { label: "FAQ", href: "/faq" },
-                        ],
-                    },
-                    {
-                        heading: "Company",
-                        links: [
-                            { label: "About us", href: "/about" },
-                            { label: "Corporate gifting", href: "/corporate-gifting" },
-                            { label: "Blog", href: "/blog" },
-                            { label: "Careers", href: "/careers" },
-                        ],
-                    },
                 ],
             ),
             trustItems: listOf(trustItem(strict), "Trust badges", 6, [
@@ -266,6 +335,7 @@ const buildStorefront = (strict: boolean) =>
                 6,
                 [
                     { title: "Lindt Collections", category: "lindt", moreLabel: "View all Lindt" },
+                    { title: "Coffee Collections", category: "coffee-and-cappuccino", moreLabel: "View all coffee" },
                     { title: "Kitkat Collections", category: "kitkat", moreLabel: "View all" },
                 ],
             ),
@@ -278,6 +348,7 @@ const buildSchemas = (strict: boolean) => ({
         {
             storeName: text("Store name", 100, "ChocoFest BD"),
             tagline: text("Tagline", 200),
+            footerText: text("Footer text", 300),
             phone: phone("Phone"),
             whatsapp: phone("WhatsApp number"),
             email: email("Email"),
@@ -355,6 +426,12 @@ const buildSchemas = (strict: boolean) => ({
     notifications: objectOf(
         {
             telegramEnabled: flag("Telegram enabled", false),
+            telegramBotToken: text("Bot token", 100).refine((value) => value === "" || TELEGRAM_TOKEN.test(value), {
+                error: "Bot token must look like 123456789:ABC… — copy it from @BotFather",
+            }),
+            telegramChatId: text("Group chat ID", 30).refine((value) => value === "" || TELEGRAM_CHAT_ID.test(value), {
+                error: "Group chat ID must be a number like -1001234567890",
+            }),
             events: objectOf(
                 Object.fromEntries(
                     NOTIFICATION_TYPE_KEYS.map((type) => [type, eventToggle(type, strict)]),
@@ -363,7 +440,18 @@ const buildSchemas = (strict: boolean) => ({
             ).prefault({}),
         },
         strict,
-    ),
+    ).superRefine((data, ctx) => {
+        // Only checked when saving: a stored value failing this would reset every notification setting to defaults.
+        // The .env values still work as a fallback, so the fields are only required when neither is set.
+        if (!strict || !data.telegramEnabled || (envVars.TELEGRAM_BOT_TOKEN && envVars.TELEGRAM_CHAT_ID)) return;
+
+        if (!data.telegramBotToken) {
+            ctx.addIssue({ code: "custom", path: ["telegramBotToken"], message: "Add the bot token to turn on Telegram" });
+        }
+        if (!data.telegramChatId) {
+            ctx.addIssue({ code: "custom", path: ["telegramChatId"], message: "Add the group chat ID to turn on Telegram" });
+        }
+    }),
     numbering: objectOf(
         {
             orderPrefix: prefix("Order number prefix", "CF"),
@@ -373,6 +461,17 @@ const buildSchemas = (strict: boolean) => ({
         strict,
     ),
     storefront: buildStorefront(strict),
+    menus: buildMenus(strict),
+    // Categories (main or sub) shown in "Shop by category" on the home page, in this order. Empty hides the section.
+    shopByCategory: objectOf(
+        {
+            categoryIds: listOf(requiredText("Category", 60), "Categories", SHOP_BY_CATEGORY_MAX, []).refine(
+                (ids) => new Set(ids).size === ids.length,
+                { error: "Each category can only be added once" },
+            ),
+        },
+        strict,
+    ),
     legal: objectOf(
         {
             terms: html("Terms"),
@@ -402,6 +501,8 @@ export const SETTING_IMAGE_FIELDS = {
     notifications: [],
     numbering: [],
     storefront: [],
+    menus: [],
+    shopByCategory: [],
     legal: [],
 } as const satisfies Record<SettingGroup, readonly string[]>;
 

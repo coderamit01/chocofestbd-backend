@@ -1199,6 +1199,23 @@ export const orderService = {
         return order;
     },
 
+    /** Same lookup as tracking (order number + phone), so guests can print their invoice too. Before confirmation it carries the invoice number the order will get. */
+    trackOrderInvoice: async (query: TrackOrderQuery) => {
+        const [order, numbering] = await Promise.all([
+            prisma.order.findFirst({
+                where: { orderNumber: query.orderNumber, recipientPhone: query.phone },
+                select: invoiceSelect,
+            }),
+            getSetting("numbering"),
+        ]);
+
+        if (!order) {
+            throw new AppError("No order found with this order number and phone", 404);
+        }
+
+        return buildInvoice(withInvoiceNumber(order, numbering.invoicePrefix));
+    },
+
     getAllOrders: async (query: GetAllOrdersQuery) => {
         const where = buildOrderWhere(query);
 

@@ -63,6 +63,13 @@ export const orderController = {
         });
     }),
 
+    trackOrderInvoice: catchAsync(async (req: Request, res: Response) => {
+        const query = trackOrderQuerySchema.parse(req.query);
+        const invoice = await orderService.trackOrderInvoice(query);
+
+        sendData(res, "Invoice retrieved successfully", invoice);
+    }),
+
     getMyOrders: catchAsync(async (req: Request, res: Response) => {
         const query = getMyOrdersQuerySchema.parse(req.query);
         const { orders, meta } = await orderService.getMyOrders(req.user!.id, query);

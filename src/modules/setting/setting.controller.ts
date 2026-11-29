@@ -28,6 +28,42 @@ export const settingController = {
         });
     }),
 
+    getShopByCategory: catchAsync(async (_req: Request, res: Response) => {
+        const data = await settingService.getShopByCategory();
+
+        res.setHeader("Cache-Control", "no-store");
+        sendResponse(res, { statusCode: 200, success: true, message: "Shop by category retrieved successfully", data });
+    }),
+
+    updateShopByCategory: catchAsync(async (req: Request, res: Response) => {
+        const data = await settingService.updateShopByCategory(req.body, req.user!.id);
+
+        sendResponse(res, { statusCode: 200, success: true, message: "Shop by category saved successfully", data });
+    }),
+
+    getMenus: catchAsync(async (_req: Request, res: Response) => {
+        const menus = await settingService.getMenus();
+
+        res.setHeader("Cache-Control", "no-store");
+        sendResponse(res, {
+            statusCode: 200,
+            success: true,
+            message: "Menus retrieved successfully",
+            data: menus,
+        });
+    }),
+
+    updateMenus: catchAsync(async (req: Request, res: Response) => {
+        const menus = await settingService.updateMenus(req.body, req.user!.id);
+
+        sendResponse(res, {
+            statusCode: 200,
+            success: true,
+            message: "Menus saved successfully",
+            data: menus,
+        });
+    }),
+
     getAllSettings: catchAsync(async (_req: Request, res: Response) => {
         const settings = await settingService.getAllSettings();
 

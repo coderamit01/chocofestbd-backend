@@ -3,7 +3,7 @@ import { catchAsync } from "../../shared/catchAsync";
 import { sendResponse } from "../../shared/sendResponse";
 import { getTelegramStatus } from "../../lib/telegram";
 import { notificationService } from "./notification.service";
-import { getMyNotificationsQuerySchema, notificationIdParamSchema } from "./notification.validation";
+import { getMyNotificationsQuerySchema, notificationIdParamSchema, telegramTestSchema } from "./notification.validation";
 
 export const notificationController = {
     getMyNotifications: catchAsync(async (req: Request, res: Response) => {
@@ -69,7 +69,8 @@ export const notificationController = {
     }),
 
     sendTelegramTest: catchAsync(async (req: Request, res: Response) => {
-        const result = await notificationService.sendTelegramTest(req.user!.name);
+        const credentials = telegramTestSchema.parse(req.body ?? {});
+        const result = await notificationService.sendTelegramTest(req.user!.name, credentials);
 
         sendResponse(res, {
             statusCode: 200,

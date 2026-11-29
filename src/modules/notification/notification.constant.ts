@@ -11,7 +11,6 @@ export const NOTIFICATION_TYPES = {
     "stock.low": { label: "Low stock", roles: CATALOG_TEAM, severity: NotificationSeverity.WARNING },
     "stock.out": { label: "Out of stock", roles: CATALOG_TEAM, severity: NotificationSeverity.CRITICAL },
     "review.pending": { label: "Review waiting for approval", roles: ADMINS, severity: NotificationSeverity.INFO },
-    "system.error": { label: "Server error", roles: ADMINS, severity: NotificationSeverity.CRITICAL },
 } as const satisfies Record<string, { label: string; roles: UserRole[]; severity: NotificationSeverity }>;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;

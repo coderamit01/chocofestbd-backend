@@ -24,6 +24,7 @@ const orderStaff = [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.MANAGER, User
 router.post("/preview", validateRequest(checkoutPreviewSchema), orderController.previewCheckout);
 router.post("/", validateRequest(checkoutSchema), orderController.placeOrder);
 router.get("/track", orderController.trackOrder);
+router.get("/track/invoice", orderController.trackOrderInvoice);
 
 router.get("/my", Authentication(), orderController.getMyOrders);
 router.get("/my/:orderId", Authentication(), orderController.getMyOrderById);

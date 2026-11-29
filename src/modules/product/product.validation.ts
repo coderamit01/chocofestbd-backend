@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { ProductStatus, StockStatus } from "../../generated/prisma/enums";
 import { paginationQuerySchema } from "../../shared/pagination";
+import { sanitizeHtml } from "../../lib/sanitize-html";
 import { booleanQuery, numberQuery, searchTermQuery, slugQuery } from "../../shared/filters";
 
 const unrecognizedKeysError = {
@@ -60,7 +61,13 @@ const productFields = {
         .transform((value) => value.toUpperCase() || undefined)
         .exactOptional(),
     shortDescription: optionalText("Short description", 500),
-    description: optionalText("Description", 20000),
+    // Written in the admin rich text editor; unsafe markup is stripped before saving
+    description: z
+        .string({ error: "Description must be a string" })
+        .trim()
+        .max(50000, { error: "Description must be at most 50000 characters" })
+        .transform((value) => (value ? sanitizeHtml(value).trim() || null : null))
+        .exactOptional(),
     price: money("Price"),
     discountPrice: z
         .string({ error: "Discount price must be a string" })
