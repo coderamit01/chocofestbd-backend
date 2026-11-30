@@ -12,6 +12,7 @@ import { locationService } from "../location/location.service";
 import type {
     AdminCreateOrderPayload,
     BulkOrderStatusPayload,
+    DeleteOrdersPayload,
     GetPaymentsQuery,
     OrderCountsQuery,
     OrderFilters,
@@ -826,6 +827,31 @@ const releaseCoupon = async (tx: Tx, couponId: string) => {
     `;
 };
 
+const releasedStatuses: OrderStatus[] = [OrderStatus.CANCELLED, OrderStatus.RETURNED];
+
+const deleteOrder = async (orderId: string) => {
+    const order = await prisma.order.findUnique({
+        where: { id: orderId },
+        select: { id: true, status: true, couponId: true },
+    });
+
+    if (!order) {
+        throw new AppError("Order not found", 404);
+    }
+
+    await prisma.$transaction(async (tx) => {
+        if (!releasedStatuses.includes(order.status)) {
+            await releaseStock(tx, order.id, order.status !== OrderStatus.DELIVERED);
+
+            if (order.couponId) {
+                await releaseCoupon(tx, order.couponId);
+            }
+        }
+
+        await tx.order.delete({ where: { id: order.id } });
+    });
+};
+
 type StatusChange = {
     status: OrderStatus;
     note?: string | undefined;
@@ -1546,6 +1572,30 @@ export const orderService = {
         }
 
         return { updated, failed };
+    },
+
+    deleteOrders: async (payload: DeleteOrdersPayload) => {
+        const orders = await prisma.order.findMany({
+            where: { id: { in: payload.orderIds } },
+            select: { id: true, orderNumber: true },
+        });
+
+        const failed: { orderNumber: string; message: string }[] = [];
+        let deleted = 0;
+
+        for (const order of orders) {
+            try {
+                await deleteOrder(order.id);
+                deleted += 1;
+            } catch (error) {
+                failed.push({
+                    orderNumber: order.orderNumber,
+                    message: error instanceof AppError ? error.message : "Could not delete this order",
+                });
+            }
+        }
+
+        return { deleted, failed };
     },
 
     getPayments: async (query: GetPaymentsQuery) => {

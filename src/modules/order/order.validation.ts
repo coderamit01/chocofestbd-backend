@@ -326,6 +326,18 @@ export const bulkOrderStatusSchema = z.strictObject(
     unrecognizedKeysError,
 );
 
+export const deleteOrdersSchema = z.strictObject(
+    {
+        orderIds: z
+            .array(z.string({ error: "Order id must be a string" }).trim().min(1, { error: "Order id is required" }), {
+                error: "Order ids must be a list",
+            })
+            .min(1, { error: "Select at least one order" })
+            .max(100, { error: "At most 100 orders can be deleted at once" }),
+    },
+    unrecognizedKeysError,
+);
+
 export const adminCreateOrderSchema = z
     .strictObject(
         {
@@ -372,4 +384,5 @@ export type PaymentVerificationStatus = (typeof PAYMENT_VERIFICATION_STATUSES)[n
 export type RejectPaymentPayload = z.infer<typeof rejectPaymentSchema>;
 export type RecordRefundPayload = z.infer<typeof recordRefundSchema>;
 export type BulkOrderStatusPayload = z.infer<typeof bulkOrderStatusSchema>;
+export type DeleteOrdersPayload = z.infer<typeof deleteOrdersSchema>;
 export type AdminCreateOrderPayload = z.infer<typeof adminCreateOrderSchema>;

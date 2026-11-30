@@ -11,6 +11,7 @@ import {
     cancelMyOrderSchema,
     checkoutPreviewSchema,
     checkoutSchema,
+    deleteOrdersSchema,
     updateAdminNoteSchema,
     updateOrderStatusSchema,
     updatePaymentStatusSchema,
@@ -42,6 +43,7 @@ router.get("/admin/invoices", Authentication(...orderStaff), orderController.get
 router.get("/admin/payments", Authentication(...orderStaff), orderController.getPayments);
 router.get("/admin/payments/summary", Authentication(...orderStaff), orderController.getPaymentSummary);
 router.patch("/admin/status", Authentication(...orderStaff), validateRequest(bulkOrderStatusSchema), orderController.bulkUpdateStatus);
+router.delete("/admin", Authentication(UserRole.SUPER_ADMIN, UserRole.ADMIN), validateRequest(deleteOrdersSchema), orderController.deleteOrders);
 router.get("/admin/:orderId", Authentication(...orderStaff), orderController.getOrderById);
 router.get("/admin/:orderId/invoice", Authentication(...orderStaff), orderController.getAdminInvoice);
 router.patch("/admin/:orderId/payment/reject", Authentication(...orderStaff), validateRequest(rejectPaymentSchema), orderController.rejectPayment);

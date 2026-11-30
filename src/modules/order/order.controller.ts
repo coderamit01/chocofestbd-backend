@@ -212,6 +212,11 @@ export const orderController = {
         sendData(res, result.failed.length ? "Some orders could not be updated" : "Order status updated", result);
     }),
 
+    deleteOrders: catchAsync(async (req: Request, res: Response) => {
+        const result = await orderService.deleteOrders(req.body);
+        sendData(res, result.failed.length ? "Some orders could not be deleted" : "Orders deleted", result);
+    }),
+
     getPayments: catchAsync(async (req: Request, res: Response) => {
         const query = getPaymentsQuerySchema.parse(req.query);
         const { payments, meta } = await orderService.getPayments(query);
