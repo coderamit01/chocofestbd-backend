@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../helpers/AppError";
 import { Prisma } from "../../generated/prisma/client";
@@ -245,29 +245,16 @@ const calculateTotals = async (
 
 const BD_OFFSET_MS = 6 * 60 * 60 * 1000;
 
-const bdDateCode = () => {
-    const bd = new Date(Date.now() + BD_OFFSET_MS);
-
-    return [bd.getUTCFullYear() % 100, bd.getUTCMonth() + 1, bd.getUTCDate()]
-        .map((part) => String(part).padStart(2, "0"))
-        .join("");
-};
-
 const buildInvoiceNumber = (invoicePrefix: string, orderNumber: string) =>
     `${invoicePrefix}-${orderNumber.slice(orderNumber.indexOf("-") + 1)}`;
 
 const generateOrderNumber = async () => {
     const { orderPrefix } = await getSetting("numbering");
-    const date = bdDateCode();
+    const [row] = await prisma.$queryRaw<{ next: bigint }[]>`SELECT nextval('order_number_seq') AS next`;
 
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-        const orderNumber = `${orderPrefix}-${date}-${randomInt(10000, 100000)}`;
-        const used = await prisma.order.findUnique({ where: { orderNumber }, select: { id: true } });
+    if (!row) throw new AppError("Could not create an order number. Please try again", 500);
 
-        if (!used) return orderNumber;
-    }
-
-    throw new AppError("Could not create an order number. Please try again", 500);
+    return `${orderPrefix}-${row.next}`;
 };
 
 const findOrCreateGuestCustomer = async (tx: Tx, name: string, phone: string, email: string | undefined) => {

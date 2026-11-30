@@ -5,6 +5,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "../../lib/auth";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../helpers/AppError";
+import { UserRole } from "../../generated/prisma/enums";
 import { ChangePasswordPayload, SignInPayload, SignUpPayload } from "./auth.validation";
 
 
@@ -42,13 +43,25 @@ export const AuthService = {
     },
 
     signIn: async (payload: SignInPayload, reqHeaders: IncomingHttpHeaders) => {
-        const { email, password, rememberMe } = payload;
+        const { email, password, rememberMe, portal } = payload;
 
         const { headers, response } = await auth.api.signInEmail({
             body: { email, password, ...(rememberMe !== undefined && { rememberMe }) },
             headers: fromNodeHeaders(reqHeaders),
             returnHeaders: true,
         });
+
+        const isStaff = (response.user as { role?: UserRole | null }).role !== UserRole.CUSTOMER;
+
+        if (portal && (portal === "staff") !== isStaff) {
+            await prisma.session.deleteMany({ where: { token: response.token } });
+            throw new AppError(
+                portal === "staff"
+                    ? "This login is for ChocoFest staff. Customers can sign in on the store login page."
+                    : "Staff accounts sign in on the admin login page.",
+                403,
+            );
+        }
 
         return { user: response.user, headers };
     },

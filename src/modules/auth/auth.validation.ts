@@ -28,6 +28,7 @@ export const signInSchema = z.object({
     .min(1, { error: "Password is required" })
     .max(128, { error: "Password must be at most 128 characters" }),
   rememberMe: z.boolean().optional(),
+  portal: z.enum(["staff", "customer"], { error: "Portal must be staff or customer" }).optional(),
 });
 
 export const changePasswordSchema = z.object({
