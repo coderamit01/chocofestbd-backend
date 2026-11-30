@@ -5,8 +5,19 @@ import { prisma } from "./prisma";
 import { UserRole } from "../generated/prisma/enums";
 import { envVars } from "../config/env";
 
+const isProduction = envVars.NODE_ENV === "production";
+const cookieDomain = new URL(envVars.APP_URL).hostname.replace(/^www\./, "");
+
 export const auth = betterAuth({
-  baseURL: envVars.APP_URL,
+  baseURL: envVars.BETTER_AUTH_URL,
+  trustedOrigins: [envVars.APP_URL],
+  advanced: {
+    useSecureCookies: isProduction,
+    crossSubDomainCookies: {
+      enabled: isProduction,
+      domain: cookieDomain,
+    },
+  },
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
