@@ -41,7 +41,7 @@ router.patch("/:productId/trash", Authentication(UserRole.SUPER_ADMIN, UserRole.
 
 router.patch("/:productId/restore", Authentication(UserRole.SUPER_ADMIN, UserRole.ADMIN), productController.restoreProduct);
 
-router.delete("/:productId", Authentication(UserRole.SUPER_ADMIN), productController.hardDeleteProduct);
+router.delete("/:productId", Authentication(UserRole.SUPER_ADMIN, UserRole.ADMIN), productController.hardDeleteProduct);
 
 
 export const productRoutes = router;
