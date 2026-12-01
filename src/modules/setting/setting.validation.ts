@@ -372,6 +372,11 @@ const buildSchemas = (strict: boolean) => ({
     seo: objectOf(
         {
             metaTitle: text("Meta title", 150),
+            // %s is replaced by the page name, e.g. "Gift boxes | ChocoFest BD"
+            titleTemplate: text("Title template", 100, "%s | ChocoFest BD").refine((value) => value === "" || value.includes("%s"), {
+                error: "Title template must include %s where the page name goes",
+            }),
+            allowIndexing: flag("Allow indexing", true),
             metaDescription: text("Meta description", 300),
             googleAnalyticsId: text("Google Analytics id", 50),
             gtmId: text("GTM id", 50),

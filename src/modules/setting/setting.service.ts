@@ -12,6 +12,7 @@ import {
     type SettingValue,
 } from "./setting.validation";
 import type { SettingFiles } from "./setting.interface";
+import { integrationService } from "../integration/integration.service";
 
 type ImageKeys = Record<string, string>;
 
@@ -261,7 +262,8 @@ export const settingService = {
     },
 
     getPublicSettings: async () => {
-        const [general, social, seo, payment, inventory, maintenance, storefront, menus, shopByCategory] = await Promise.all([
+        const [integrations, general, social, seo, payment, inventory, maintenance, storefront, menus, shopByCategory] = await Promise.all([
+            integrationService.getIntegrations(),
             loadGroup("general"),
             loadGroup("social"),
             loadGroup("seo"),
@@ -291,6 +293,13 @@ export const settingService = {
             general: { ...general.value, ...imageUrls("general", general.images) },
             social: social.value,
             seo: { ...seo.value, ...imageUrls("seo", seo.images) },
+            // Tags the store adds to every page, from Settings › Integrations
+            tracking: {
+                gaMeasurementId: integrations.gaMeasurementId,
+                gtmId: seo.value.gtmId,
+                metaPixelId: integrations.metaPixelId,
+                searchConsoleCode: integrations.gscVerification,
+            },
             paymentMethods,
             inventory: {
                 showOutOfStock: inventory.value.showOutOfStock,

@@ -8,6 +8,7 @@ import { getPagination, paginationMeta } from "../../shared/pagination";
 import { couponService } from "../coupon/coupon.service";
 import { getSetting, settingService } from "../setting/setting.service";
 import { notify } from "../notification/notification.service";
+import { sendMetaPurchase } from "../integration/integration.conversions";
 import { locationService } from "../location/location.service";
 import type {
     AdminCreateOrderPayload,
@@ -1110,6 +1111,7 @@ export const orderService = {
         });
 
         void notifyNewOrder(result.order);
+        void sendMetaPurchase(result.order);
         void notifyStockLevels(lines);
 
         return result;
