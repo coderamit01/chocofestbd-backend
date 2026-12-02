@@ -31,6 +31,16 @@ model Order {
   confirmedAt      DateTime?
   deliveredAt      DateTime?
   cancelledAt      DateTime?
+  // Parcel booked with Pathao or Steadfast
+  courier              Courier?
+  courierConsignmentId String?
+  courierTrackingCode  String?
+  courierStatus        String?
+  courierCodAmount     Decimal?        @db.Decimal(12, 2)
+  courierFee           Decimal?        @db.Decimal(12, 2)
+  courierSentAt        DateTime?
+  courierUpdatedAt     DateTime?
+  courierEvents        CourierEvent[]
   items            OrderItem[]
   statusHistory    OrderStatusHistory[]
   createdAt        DateTime             @default(now())
@@ -43,6 +53,7 @@ model Order {
   @@index([recipientPhone])
   @@index([createdAt])
   @@index([couponId])
+  @@unique([courier, courierConsignmentId])
   @@map("orders")
 }
 
@@ -78,4 +89,19 @@ model OrderStatusHistory {
 
   @@index([orderId, createdAt])
   @@map("order_status_history")
+}
+
+/** Each status update a courier reports for an order (from webhooks or a manual refresh) */
+model CourierEvent {
+  id        String   @id @default(uuid(7))
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier   Courier
+  status    String
+  message   String?
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  @@index([orderId, createdAt])
+  @@map("courier_events")
 }

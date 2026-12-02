@@ -398,8 +398,17 @@ const orderListSelect = {
     },
 } satisfies Prisma.OrderSelect;
 
+/** Parcel details customers can see, for the courier tracking link */
+const customerCourierSelect = {
+    courier: true,
+    courierConsignmentId: true,
+    courierTrackingCode: true,
+    courierStatus: true,
+} satisfies Prisma.OrderSelect;
+
 const customerOrderSelect = {
     ...orderSelect,
+    ...customerCourierSelect,
     invoiceNumber: true,
     cancelReason: true,
     confirmedAt: true,
@@ -413,6 +422,7 @@ const customerOrderSelect = {
 } satisfies Prisma.OrderSelect;
 
 const trackOrderSelect = {
+    ...customerCourierSelect,
     orderNumber: true,
     status: true,
     paymentMethod: true,
@@ -449,6 +459,15 @@ const adminOrderListSelect = {
 
 const adminOrderSelect = {
     ...customerOrderSelect,
+    courierCodAmount: true,
+    courierFee: true,
+    courierSentAt: true,
+    courierUpdatedAt: true,
+    courierEvents: {
+        select: { id: true, courier: true, status: true, message: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+    },
     adminNote: true,
     couponId: true,
     paymentVerifiedAt: true,
@@ -860,7 +879,8 @@ type StatusChange = {
     restock: boolean;
 };
 
-const changeOrderStatus = async (orderId: string, change: StatusChange, changedById: string, ownerId?: string) => {
+/** changedById is null for automatic changes, such as courier status updates */
+const changeOrderStatus = async (orderId: string, change: StatusChange, changedById: string | null, ownerId?: string) => {
     const order = await prisma.order.findFirst({
         where: { id: orderId, ...(ownerId && { userId: ownerId }) },
         select: {
@@ -957,6 +977,31 @@ const changeOrderStatus = async (orderId: string, change: StatusChange, changedB
             select: ownerId ? customerOrderSelect : adminOrderSelect,
         });
     });
+};
+
+const COURIER_STEP_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.PACKED];
+
+/**
+ * Moves an order to the status its courier reports. A parcel that a courier reports delivered or returned
+ * before we saw it shipped goes through Shipped first, so the order history stays in order.
+ * Returns false when the order can’t move there (already there, closed, or not allowed).
+ */
+export const applyCourierOrderStatus = async (orderId: string, target: OrderStatus, note: string) => {
+    const order = await prisma.order.findUnique({ where: { id: orderId }, select: { status: true } });
+    if (!order || order.status === target) return false;
+
+    const needsShipped =
+        (target === OrderStatus.DELIVERED || target === OrderStatus.RETURNED) && COURIER_STEP_STATUSES.includes(order.status);
+
+    if (needsShipped) {
+        await changeOrderStatus(orderId, { status: OrderStatus.SHIPPED, note, restock: false }, null);
+    } else if (!allowedNextStatuses[order.status].includes(target)) {
+        return false;
+    }
+
+    // Returned parcels come back to the shop, so their stock goes back on sale
+    await changeOrderStatus(orderId, { status: target, note, restock: target === OrderStatus.RETURNED }, null);
+    return true;
 };
 
 export const orderService = {
@@ -1126,7 +1171,8 @@ export const orderService = {
         const [orders, total] = await Promise.all([
             prisma.order.findMany({
                 where,
-                select: orderListSelect,
+                // Courier and phone build the parcel tracking link
+                select: { ...orderListSelect, ...customerCourierSelect, recipientPhone: true },
                 orderBy: { createdAt: "desc" },
                 ...getPagination(query),
             }),

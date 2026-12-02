@@ -68,3 +68,8 @@ enum StockStatus {
   IN_STOCK
   OUT_OF_STOCK
 }
+
+enum Courier {
+  PATHAO
+  STEADFAST
+}

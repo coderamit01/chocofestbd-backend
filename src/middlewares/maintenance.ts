@@ -4,7 +4,8 @@ import { auth } from "../lib/auth";
 import { UserRole } from "../generated/prisma/enums";
 import { getSetting } from "../modules/setting/setting.service";
 
-const ALWAYS_OPEN = ["/settings"];
+// Courier webhooks keep order statuses current even while the store is closed for maintenance
+const ALWAYS_OPEN = ["/settings", "/couriers/webhooks"];
 
 const isAlwaysOpen = (path: string) => ALWAYS_OPEN.some((open) => path === open || path.startsWith(`${open}/`));
 
