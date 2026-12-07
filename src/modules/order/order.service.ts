@@ -493,15 +493,37 @@ const orderSortOrders: Record<OrderSortOption, Prisma.OrderOrderByWithRelationIn
 };
 
 const allowedNextStatuses: Record<OrderStatus, OrderStatus[]> = {
-    [OrderStatus.PENDING]: [OrderStatus.CONFIRMED, OrderStatus.CANCELLED],
-    [OrderStatus.CONFIRMED]: [OrderStatus.PROCESSING, OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.CANCELLED],
-    [OrderStatus.PROCESSING]: [OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.CANCELLED],
-    [OrderStatus.PACKED]: [OrderStatus.SHIPPED, OrderStatus.CANCELLED],
+    [OrderStatus.PENDING]: [
+        OrderStatus.CONFIRMED,
+        OrderStatus.PROCESSING,
+        OrderStatus.PACKED,
+        OrderStatus.SHIPPED,
+        OrderStatus.DELIVERED,
+        OrderStatus.CANCELLED,
+    ],
+    [OrderStatus.CONFIRMED]: [
+        OrderStatus.PROCESSING,
+        OrderStatus.PACKED,
+        OrderStatus.SHIPPED,
+        OrderStatus.DELIVERED,
+        OrderStatus.CANCELLED,
+    ],
+    [OrderStatus.PROCESSING]: [OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED],
+    [OrderStatus.PACKED]: [OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED],
     [OrderStatus.SHIPPED]: [OrderStatus.DELIVERED, OrderStatus.RETURNED],
     [OrderStatus.DELIVERED]: [OrderStatus.RETURNED],
     [OrderStatus.RETURNED]: [],
     [OrderStatus.CANCELLED]: [],
 };
+
+const ORDER_STEP_SEQUENCE: OrderStatus[] = [
+    OrderStatus.PENDING,
+    OrderStatus.CONFIRMED,
+    OrderStatus.PROCESSING,
+    OrderStatus.PACKED,
+    OrderStatus.SHIPPED,
+    OrderStatus.DELIVERED,
+];
 
 const statusNotes: Partial<Record<OrderStatus, string>> = {
     [OrderStatus.CONFIRMED]: "Order confirmed",
@@ -920,7 +942,11 @@ const changeOrderStatus = async (orderId: string, change: StatusChange, changedB
     const now = new Date();
     const data: Prisma.OrderUpdateManyMutationInput = { status: change.status };
 
-    if (change.status === OrderStatus.CONFIRMED) {
+    const fromIndex = ORDER_STEP_SEQUENCE.indexOf(order.status);
+    const toIndex = ORDER_STEP_SEQUENCE.indexOf(change.status);
+    const skippedSteps = fromIndex >= 0 && toIndex > fromIndex + 1 ? ORDER_STEP_SEQUENCE.slice(fromIndex + 1, toIndex) : [];
+
+    if (change.status === OrderStatus.CONFIRMED || skippedSteps.includes(OrderStatus.CONFIRMED)) {
         data.confirmedAt = now;
         data.invoiceNumber =
             order.invoiceNumber ?? buildInvoiceNumber((await getSetting("numbering")).invoicePrefix, order.orderNumber);
@@ -955,12 +981,25 @@ const changeOrderStatus = async (orderId: string, change: StatusChange, changedB
             throw new AppError("This order was just updated by someone else. Please refresh", 409);
         }
 
+        for (const [index, status] of skippedSteps.entries()) {
+            await tx.orderStatusHistory.create({
+                data: {
+                    orderId: order.id,
+                    status,
+                    note: statusNotes[status] ?? null,
+                    changedById,
+                    createdAt: new Date(now.getTime() + index),
+                },
+            });
+        }
+
         await tx.orderStatusHistory.create({
             data: {
                 orderId: order.id,
                 status: change.status,
                 note: change.note ?? change.cancelReason ?? statusNotes[change.status] ?? null,
                 changedById,
+                createdAt: new Date(now.getTime() + skippedSteps.length),
             },
         });
 

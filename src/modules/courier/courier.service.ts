@@ -65,6 +65,15 @@ const parcelDescription = (order: CourierOrder) =>
 
 const fullAddress = (order: CourierOrder) => [order.address, order.area, order.district].filter(Boolean).join(", ");
 
+const STEADFAST_ADDRESS_MAX = 250;
+
+const steadfastAddress = (order: CourierOrder) => {
+    const tail = [order.area, order.district].filter(Boolean).join(", ");
+    const room = STEADFAST_ADDRESS_MAX - (tail ? tail.length + 2 : 0);
+    const street = order.address.length > room ? order.address.slice(0, Math.max(0, room)).trimEnd() : order.address;
+    return [street, tail].filter(Boolean).join(", ").slice(0, STEADFAST_ADDRESS_MAX);
+};
+
 const itemCount = (order: CourierOrder) => order.items.reduce((sum, item) => sum + item.quantity, 0);
 
 /** Unpaid orders collect the total on delivery; paid ones collect nothing */
@@ -279,7 +288,7 @@ const book = async (order: CourierOrder, payload: SendToCourierPayload, userId: 
             recipientName: order.recipientName,
             recipientPhone: order.recipientPhone,
             recipientEmail: order.recipientEmail,
-            recipientAddress: fullAddress(order),
+            recipientAddress: steadfastAddress(order),
             codAmount: payload.codAmount,
             note,
             description: parcelDescription(order),

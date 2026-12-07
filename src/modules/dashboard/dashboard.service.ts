@@ -49,12 +49,14 @@ const toNumber = (value: Prisma.Decimal | number | null | undefined) => (value ?
 const round = (value: number, digits = 2) => Math.round(value * 10 ** digits) / 10 ** digits;
 
 const percentChange = (current: number, previous: number) =>
-    previous === 0 ? null : round(((current - previous) / previous) * 100, 1);
+    previous === 0 ? null : round(((current - previous) / Math.abs(previous)) * 100, 1);
 
 const getPeriodStats = async (range: ResolvedRange) => {
     const createdAt = { gte: range.start, lt: range.end };
 
-    const [byStatus, newCustomers] = await Promise.all([
+    const excluded = Prisma.join(EXCLUDED_REVENUE_STATUSES.map((status) => Prisma.sql`${status}::"OrderStatus"`));
+
+    const [byStatus, newCustomers, [profitRow]] = await Promise.all([
         prisma.order.groupBy({
             by: ["status"],
             where: { createdAt },
@@ -62,12 +64,21 @@ const getPeriodStats = async (range: ResolvedRange) => {
             _sum: { total: true, discountAmount: true },
         }),
         prisma.user.count({ where: { role: UserRole.CUSTOMER, createdAt } }),
+        prisma.$queryRaw<{ profit: number }[]>`
+            SELECT COALESCE(SUM(oi."lineTotal" - oi."discountAmount" - oi.quantity * p."costPrice"), 0)::float8 AS "profit"
+            FROM order_items oi
+            JOIN orders o ON o.id = oi."orderId"
+            JOIN products p ON p.id = oi."productId"
+            WHERE o."createdAt" >= ${range.start}
+                AND o."createdAt" < ${range.end}
+                AND o.status NOT IN (${excluded})
+                AND p."costPrice" IS NOT NULL
+        `,
     ]);
 
     let orders = 0;
     let validOrders = 0;
     let revenue = 0;
-    let deliveredRevenue = 0;
     let discountGiven = 0;
     let cancelledOrReturned = 0;
 
@@ -84,12 +95,11 @@ const getPeriodStats = async (range: ResolvedRange) => {
         validOrders += count;
         revenue += total;
         discountGiven += toNumber(row._sum.discountAmount);
-        if (row.status === OrderStatus.DELIVERED) deliveredRevenue += total;
     }
 
     return {
         revenue: round(revenue),
-        deliveredRevenue: round(deliveredRevenue),
+        netProfit: round(profitRow?.profit ?? 0),
         orders,
         averageOrderValue: validOrders ? round(revenue / validOrders) : 0,
         newCustomers,
