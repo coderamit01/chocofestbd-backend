@@ -477,15 +477,6 @@ const buildSchemas = (strict: boolean) => ({
         },
         strict,
     ),
-    legal: objectOf(
-        {
-            terms: html("Terms"),
-            privacyPolicy: html("Privacy policy"),
-            returnPolicy: html("Return policy"),
-            deliveryPolicy: html("Delivery policy"),
-        },
-        strict,
-    ),
 });
 
 export const settingInputSchemas = buildSchemas(true);
@@ -508,7 +499,6 @@ export const SETTING_IMAGE_FIELDS = {
     storefront: [],
     menus: [],
     shopByCategory: [],
-    legal: [],
 } as const satisfies Record<SettingGroup, readonly string[]>;
 
 export const ALL_SETTING_IMAGE_FIELDS = [...new Set(Object.values(SETTING_IMAGE_FIELDS).flat())];

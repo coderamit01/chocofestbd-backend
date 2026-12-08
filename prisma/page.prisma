@@ -1,0 +1,14 @@
+model Page {
+  id              String   @id @default(uuid(7))
+  title           String
+  slug            String   @unique
+  content         String   @default("") @db.Text
+  metaDescription String   @default("")
+  thumbnail       String?
+  thumbnailKey    String?
+  isPublished     Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("pages")
+}

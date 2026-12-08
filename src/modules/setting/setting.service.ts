@@ -338,13 +338,4 @@ export const settingService = {
         await settingService.updateSettingGroup("menus", body, userId);
         return getMenusView();
     },
-
-    getLegalPages: async () => {
-        const [legal, row] = await Promise.all([
-            loadGroup("legal"),
-            prisma.setting.findUnique({ where: { key: "legal" }, select: { updatedAt: true } }),
-        ]);
-
-        return { ...legal.value, updatedAt: row?.updatedAt ?? null };
-    },
 };

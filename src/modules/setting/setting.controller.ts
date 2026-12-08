@@ -17,17 +17,6 @@ export const settingController = {
         });
     }),
 
-    getLegalPages: catchAsync(async (_req: Request, res: Response) => {
-        const legal = await settingService.getLegalPages();
-
-        sendResponse(res, {
-            statusCode: 200,
-            success: true,
-            message: "Legal pages retrieved successfully",
-            data: legal,
-        });
-    }),
-
     getShopByCategory: catchAsync(async (_req: Request, res: Response) => {
         const data = await settingService.getShopByCategory();
 

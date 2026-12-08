@@ -15,7 +15,6 @@ const catalogEditors = [...settingAdmins, UserRole.MANAGER];
 const settingImages = upload.fields(ALL_SETTING_IMAGE_FIELDS.map((name) => ({ name, maxCount: 1 })));
 
 router.get("/", settingController.getPublicSettings);
-router.get("/legal", settingController.getLegalPages);
 router.get("/shop-by-category", Authentication(...catalogEditors), settingController.getShopByCategory);
 router.put("/shop-by-category", Authentication(...catalogEditors), settingController.updateShopByCategory);
 router.get("/menus", Authentication(...catalogEditors), settingController.getMenus);
