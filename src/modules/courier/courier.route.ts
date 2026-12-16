@@ -26,6 +26,7 @@ router.get("/pathao/cities/:cityId/zones", Authentication(...orderStaff), courie
 router.get("/pathao/zones/:zoneId/areas", Authentication(...orderStaff), courierController.pathaoAreas);
 router.post("/pathao/quote", Authentication(...orderStaff), validateRequest(pathaoQuoteSchema), courierController.pathaoQuote);
 
+router.get("/fraud-check", Authentication(...orderStaff), courierController.phoneFraudCheck);
 router.post("/orders/bulk", Authentication(...orderStaff), validateRequest(bulkSendSchema), courierController.sendBulk);
 router.get("/orders/:orderId/options", Authentication(...orderStaff), courierController.sendOptions);
 router.post("/orders/:orderId/send", Authentication(...orderStaff), validateRequest(sendToCourierSchema), courierController.send);

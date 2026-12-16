@@ -3,6 +3,7 @@ import { Courier, OrderStatus, PaymentStatus } from "../../generated/prisma/enum
 import type { Prisma } from "../../generated/prisma/client";
 import { AppError } from "../../helpers/AppError";
 import { prisma } from "../../lib/prisma";
+import { amountDue, staffNoteWhere } from "../order/order.advance";
 import { applyCourierOrderStatus } from "../order/order.service";
 import { PATHAO_DELIVERY_TYPE, PATHAO_ITEM_TYPE, pathao, type PathaoArea, type PathaoCity, type PathaoZone } from "./courier.pathao";
 import { courierCredentials, loadCourierSettings, saveCourierSettings, toCourierSettingsView } from "./courier.settings";
@@ -79,9 +80,14 @@ const steadfastAddress = (order: CourierOrder) => {
 
 const itemCount = (order: CourierOrder) => order.items.reduce((sum, item) => sum + item.quantity, 0);
 
-/** Unpaid orders collect the total on delivery; paid ones collect nothing */
-export const defaultCodAmount = (order: { total: Prisma.Decimal; paymentStatus: PaymentStatus }) =>
-    order.paymentStatus === PaymentStatus.PAID ? 0 : Number(order.total);
+const loadCodAmount = async (orderId: string) => {
+    const order = await prisma.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: { total: true, paymentStatus: true, statusHistory: { where: staffNoteWhere, select: { note: true } } },
+    });
+
+    return amountDue(order).toNumber();
+};
 
 // ---------- Courier status → order status ----------
 
@@ -416,7 +422,7 @@ export const courierService = {
     sendOptions: async (orderId: string) => {
         const order = await findOrder(orderId);
         const settings = await courierCredentials();
-        const full = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true, paymentStatus: true } });
+        const codAmount = await loadCodAmount(orderId);
 
         let pathaoMatch: (PathaoMatch & { error?: string }) | null = null;
         if (settings.pathao.enabled) {
@@ -430,7 +436,7 @@ export const courierService = {
         return {
             defaultCourier: settings.defaultCourier,
             enabled: { PATHAO: settings.pathao.enabled, STEADFAST: settings.steadfast.enabled },
-            codAmount: defaultCodAmount(full),
+            codAmount,
             quantity: itemCount(order),
             description: parcelDescription(order),
             pathao: pathaoMatch && { ...pathaoMatch, weight: settings.pathao.defaultWeight, environment: settings.pathao.environment },
@@ -463,8 +469,8 @@ export const courierService = {
                     pathaoParcel = { storeId: match.storeId, cityId: match.city.city_id, zoneId: match.zone.zone_id, areaId: match.area?.area_id ?? null, weight: credentials.pathao.defaultWeight, deliveryType: PATHAO_DELIVERY_TYPE, itemType: PATHAO_ITEM_TYPE, description: "" };
                 }
 
-                const full = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true, paymentStatus: true } });
-                const { consignmentId } = await book(order, { courier, codAmount: defaultCodAmount(full), note: (order.customerNote ?? "").slice(0, COURIER_NOTE_MAX[courier]), pathao: pathaoParcel }, userId);
+                const codAmount = await loadCodAmount(orderId);
+                const { consignmentId } = await book(order, { courier, codAmount, note: (order.customerNote ?? "").slice(0, COURIER_NOTE_MAX[courier]), pathao: pathaoParcel }, userId);
                 results.push({ orderId, orderNumber, ok: true, message: consignmentId });
             } catch (error) {
                 results.push({ orderId, orderNumber, ok: false, message: error instanceof Error ? error.message : "Couldn’t send" });
@@ -478,6 +484,8 @@ export const courierService = {
         const order = await findOrder(orderId);
         return steadfast.fraudCheck((await courierCredentials()).steadfast, order.recipientPhone);
     },
+
+    phoneFraudCheck: async (phone: string) => steadfast.fraudCheck((await courierCredentials()).steadfast, phone),
 
     requestReturn: async (orderId: string, userId: string) => {
         const order = await findOrder(orderId);

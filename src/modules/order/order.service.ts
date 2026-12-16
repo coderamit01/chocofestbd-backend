@@ -3,13 +3,14 @@ import { prisma } from "../../lib/prisma";
 import { AppError } from "../../helpers/AppError";
 import { Prisma } from "../../generated/prisma/client";
 import { OrderStatus, PaymentMethod, PaymentStatus, ProductStatus, UserRole } from "../../generated/prisma/enums";
-import { getStockError, inStockWhere, stockSelect } from "../../helpers/stock";
+import { getStockError, isInStock, stockSelect } from "../../helpers/stock";
 import { getPagination, paginationMeta } from "../../shared/pagination";
 import { couponService } from "../coupon/coupon.service";
 import { getSetting, settingService } from "../setting/setting.service";
 import { notify } from "../notification/notification.service";
 import { sendMetaPurchase } from "../integration/integration.conversions";
 import { locationService } from "../location/location.service";
+import { amountPaid, buildStaffNote, readStaffNote, staffNoteWhere } from "./order.advance";
 import type {
     AdminCreateOrderPayload,
     BulkOrderStatusPayload,
@@ -759,13 +760,13 @@ const rejectReasonOf = (note: string | null | undefined) => {
     return note.slice(PAYMENT_REJECTED_NOTE.length).replace(/^\s*[—:-]\s*/, "").trim() || null;
 };
 
-const refundedAmountOf = (order: { total: Decimal; paymentStatus: PaymentStatus; statusHistory: { note: string | null }[] }) => {
+const refundedAmountOf = (order: { total: Decimal; paymentStatus: PaymentStatus; statusHistory: { note: string | null; status: OrderStatus }[] }) => {
     const recorded = order.statusHistory.reduce((sum, entry) => {
         const match = entry.note?.match(REFUND_NOTE);
         return match ? sum.add(match[1]!) : sum;
     }, new Decimal(0));
 
-    if (order.paymentStatus === PaymentStatus.REFUNDED && recorded.isZero()) return order.total;
+    if (order.paymentStatus === PaymentStatus.REFUNDED && recorded.isZero()) return amountPaid(order);
 
     return Decimal.min(recorded, order.total);
 };
@@ -801,10 +802,9 @@ const paymentListSelect = {
     total: true,
     createdAt: true,
     statusHistory: {
-        where: { note: { startsWith: PAYMENT_REJECTED_NOTE } },
+        where: { OR: [{ note: { startsWith: PAYMENT_REJECTED_NOTE } }, staffNoteWhere] },
         select: { note: true },
         orderBy: { createdAt: "desc" },
-        take: 1,
     },
 } satisfies Prisma.OrderSelect;
 
@@ -822,12 +822,12 @@ const toPaymentRows = async (orders: PaymentListOrder[]) => {
         paymentStatus: order.paymentStatus,
         sender: order.paymentSender,
         transactionId: order.paymentTransactionId,
-        amount: order.total,
+        amount: readStaffNote(order.statusHistory).advance ?? order.total,
         submittedAt: order.createdAt,
         verification: verificationOf(order) ?? "PENDING",
         verifiedAt: order.paymentVerifiedAt,
         verifiedBy: order.paymentVerifiedById ? (names.get(order.paymentVerifiedById) ?? null) : null,
-        rejectReason: rejectReasonOf(order.statusHistory[0]?.note),
+        rejectReason: rejectReasonOf(order.statusHistory.find((entry) => entry.note?.startsWith(PAYMENT_REJECTED_NOTE))?.note),
     }));
 };
 
@@ -1460,6 +1460,7 @@ export const orderService = {
 
         const categories = new Map(products.map((product) => [product.id, product.category.name]));
         const placedBy = order.statusHistory[0]?.changedBy;
+        const { advance, source: sourceName } = readStaffNote(order.statusHistory);
         const { user, ...rest } = order;
         const email = user?.email && !user.email.endsWith(`@${GUEST_EMAIL_DOMAIN}`) ? user.email : null;
 
@@ -1473,6 +1474,9 @@ export const orderService = {
                 categoryName: item.productId ? (categories.get(item.productId) ?? null) : null,
             })),
             source: placedBy && placedBy.role !== UserRole.CUSTOMER ? "staff" : "website",
+            sourceName,
+            advanceAmount: advance,
+            paidAmount: amountPaid(order),
             deliveryZone: { name: order.deliveryZoneName, estimatedDays: zone?.estimatedDays ?? null },
             nextStatuses: allowedNextStatuses[order.status],
             refundedAmount: refundedAmountOf(order),
@@ -1535,15 +1539,15 @@ export const orderService = {
     },
 
     getOrderFormOptions: async () => {
-        const [zones, products] = await Promise.all([
+        const [payment, zones, products] = await Promise.all([
+            getSetting("payment"),
             prisma.deliveryZone.findMany({
-                where: { isActive: true },
-                select: { id: true, name: true, charge: true, estimatedDays: true },
-                orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+                select: { id: true, name: true, charge: true, estimatedDays: true, isActive: true },
+                orderBy: [{ isActive: "desc" }, { sortOrder: "asc" }, { name: "asc" }],
             }),
             prisma.product.findMany({
-                where: { status: ProductStatus.ACTIVE, deletedAt: null, ...inStockWhere },
-                select: { id: true, name: true, sku: true, price: true, discountPrice: true, stock: true, manageStock: true },
+                where: { status: ProductStatus.ACTIVE, deletedAt: null },
+                select: { id: true, name: true, sku: true, image: true, stockStatus: true, price: true, discountPrice: true, stock: true, manageStock: true },
                 orderBy: { name: "asc" },
                 take: 500,
             }),
@@ -1555,15 +1559,21 @@ export const orderService = {
                 id: product.id,
                 name: product.name,
                 sku: product.sku,
+                image: product.image,
                 price:
                     product.discountPrice !== null && product.discountPrice.lt(product.price)
                         ? product.discountPrice
                         : product.price,
                 stock: product.manageStock ? product.stock : null,
+                available: isInStock(product),
             })),
+            paymentMethods: Object.entries(paymentSettingKeys).map(([method, key]) => {
+                const option = payment[key];
+                return { method, enabled: option.enabled, accountNumber: "accountNumber" in option ? option.accountNumber : "" };
+            }),
             districts: locationService.getDistricts().map((district) => ({
-                name: district.name,
-                areas: locationService.getThanas(district.name).map((thana) => thana.name),
+                ...district,
+                areas: locationService.getThanas(district.name),
             })),
         };
     },
@@ -1598,10 +1608,18 @@ export const orderService = {
             take: 6,
         });
 
+        const spending = await prisma.order.groupBy({
+            by: ["userId"],
+            where: { userId: { in: customers.map((customer) => customer.id) }, status: OrderStatus.DELIVERED },
+            _sum: { total: true },
+        });
+        const spent = new Map(spending.map((group) => [group.userId, group._sum.total]));
+
         return customers.map(({ _count, addresses, email, ...customer }) => ({
             ...customer,
             email: email.endsWith(`@${GUEST_EMAIL_DOMAIN}`) ? null : email,
             orderCount: _count.orders,
+            totalSpent: spent.get(customer.id) ?? new Decimal(0),
             address: addresses[0] ?? null,
         }));
     },
@@ -1616,9 +1634,16 @@ export const orderService = {
             throw new AppError("This phone number is blocked from placing orders", 403);
         }
 
+        await ensurePaymentMethodAvailable(payload.paymentMethod);
+        await ensureTransactionUnused(payload.paymentMethod, payload.paymentTransactionId);
+
         const lines = await priceItems(mergeItems(payload.items));
         const zone = await findActiveZone(payload.deliveryZoneId);
         const totals = await calculateTotals(lines, zone, payload.couponCode, existing?.id, payload.recipientPhone);
+        const discountAmount = Decimal.min(totals.subtotal, totals.discountAmount.add(new Decimal(payload.extraDiscount).toDecimalPlaces(2)));
+        const total = totals.subtotal.sub(discountAmount).add(totals.deliveryCharge ?? 0);
+        const paidAmount = payload.paidAmount === undefined ? null : new Decimal(payload.paidAmount).toDecimalPlaces(2);
+        const advance = paidAmount?.lt(total) ? { amount: paidAmount, method: paymentLabels[payload.paymentMethod] } : null;
         const orderNumber = await generateOrderNumber();
 
         const order = await prisma.$transaction(async (tx) => {
@@ -1647,13 +1672,16 @@ export const orderService = {
                     area: payload.area,
                     deliveryZoneName: zone.name,
                     customerNote: payload.customerNote ?? null,
+                    adminNote: payload.staffNote ?? null,
                     subtotal: totals.subtotal,
-                    discountAmount: totals.discountAmount,
+                    discountAmount,
                     deliveryCharge: totals.deliveryCharge ?? 0,
-                    total: totals.total,
+                    total,
                     couponCode: totals.coupon?.code ?? null,
                     couponId: totals.coupon?.id ?? null,
                     paymentMethod: payload.paymentMethod,
+                    paymentSender: payload.paymentSender ?? null,
+                    paymentTransactionId: payload.paymentTransactionId ?? null,
                     items: {
                         create: lines.map((line) => ({
                             productId: line.productId,
@@ -1667,7 +1695,7 @@ export const orderService = {
                         })),
                     },
                     statusHistory: {
-                        create: { status: OrderStatus.PENDING, note: "Order placed by staff", changedById: adminId },
+                        create: { status: OrderStatus.PENDING, note: buildStaffNote(payload.source, advance), changedById: adminId },
                     },
                 },
                 select: orderSelect,
@@ -1854,7 +1882,7 @@ export const orderService = {
                 status: true,
                 total: true,
                 paymentStatus: true,
-                statusHistory: { select: { note: true } },
+                statusHistory: { select: { note: true, status: true } },
             },
         });
 
@@ -1867,14 +1895,15 @@ export const orderService = {
         }
 
         const refunded = refundedAmountOf(order);
-        const remaining = order.total.sub(refunded);
+        const paid = amountPaid(order);
+        const remaining = paid.sub(refunded);
         const amount = new Decimal(payload.amount).toDecimalPlaces(2);
 
         if (amount.gt(remaining)) {
             throw new AppError(`Refund cannot be more than ${formatTaka(remaining)}`, 400);
         }
 
-        const paymentStatus = refunded.add(amount).gte(order.total) ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+        const paymentStatus = refunded.add(amount).gte(paid) ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
 
         return prisma.$transaction(async (tx) => {
             const updated = await tx.order.updateMany({

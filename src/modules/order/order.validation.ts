@@ -339,10 +339,43 @@ export const adminCreateOrderSchema = z
             items: checkoutFields.items.unwrap(),
             couponCode: checkoutFields.couponCode,
             customerNote: checkoutFields.customerNote,
+            staffNote: noteField("Staff note", 1000).exactOptional(),
+            source: noteField("Order source", 60).exactOptional(),
+            extraDiscount: z
+                .number({ error: "Extra discount must be a number" })
+                .min(0, { error: "Extra discount cannot be negative" })
+                .max(10_000_000, { error: "Extra discount is too large" })
+                .default(0),
             paymentMethod: checkoutFields.paymentMethod,
+            paymentSender: checkoutFields.paymentSender,
+            paymentTransactionId: checkoutFields.paymentTransactionId,
+            paidAmount: z
+                .number({ error: "Amount paid must be a number" })
+                .positive({ error: "Amount paid must be more than 0" })
+                .max(10_000_000, { error: "Amount paid is too large" })
+                .exactOptional(),
         },
         unrecognizedKeysError,
     )
+    .superRefine((data, ctx) => {
+        const hasPayment =
+            data.paymentSender !== undefined || data.paymentTransactionId !== undefined || data.paidAmount !== undefined;
+
+        if (!hasPayment) return;
+
+        if (data.paymentMethod === PaymentMethod.COD) {
+            ctx.addIssue({ code: "custom", path: ["paymentMethod"], message: "Payment details are only for advance payments" });
+            return;
+        }
+
+        if (!data.paymentTransactionId) {
+            ctx.addIssue({ code: "custom", path: ["paymentTransactionId"], message: "Transaction id is required" });
+        }
+
+        if (data.paymentSender && data.paymentMethod !== PaymentMethod.BANK_TRANSFER && !BD_PHONE.test(data.paymentSender)) {
+            ctx.addIssue({ code: "custom", path: ["paymentSender"], message: "Sender number must be in the format 01XXXXXXXXX" });
+        }
+    })
     .transform((data, ctx) => {
         const area = findThana(data.district, data.area);
 

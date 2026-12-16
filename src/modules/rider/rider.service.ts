@@ -1,7 +1,8 @@
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../helpers/AppError";
-import type { Prisma } from "../../generated/prisma/client";
+import { Prisma } from "../../generated/prisma/client";
 import { OrderStatus, PaymentMethod, PaymentStatus } from "../../generated/prisma/enums";
+import { amountDue, staffNoteWhere } from "../order/order.advance";
 import type { MarkDeliveredPayload, MarkFailedPayload } from "./rider.validation";
 
 const FAILED_NOTE_PREFIX = "Delivery failed: ";
@@ -25,14 +26,17 @@ const stopSelect = {
     paymentStatus: true,
     status: true,
     createdAt: true,
+    statusHistory: { where: staffNoteWhere, select: { note: true } },
 } satisfies Prisma.OrderSelect;
 
 type StopOrder = Prisma.OrderGetPayload<{ select: typeof stopSelect }>;
 
 type StopOutcome = { result: "DELIVERED" | "FAILED"; reason: string | null; collected: string; at: Date };
 
-const isCashDue = (order: Pick<StopOrder, "paymentMethod" | "paymentStatus">) =>
-    order.paymentMethod === PaymentMethod.COD && order.paymentStatus === PaymentStatus.UNPAID;
+const cashDueOf = (order: StopOrder) => {
+    const collectable = order.paymentMethod === PaymentMethod.COD ? order.paymentStatus === PaymentStatus.UNPAID : order.paymentStatus === PaymentStatus.PAID;
+    return collectable ? amountDue(order) : new Prisma.Decimal(0);
+};
 
 const failedSinceWhere = (since: Date): Prisma.OrderStatusHistoryWhereInput => ({
     status: OrderStatus.SHIPPED,
@@ -48,7 +52,7 @@ const toStop = (order: StopOrder, outcome: StopOutcome | null) => ({
     address: [order.address, order.area, order.district].filter(Boolean).join(", "),
     note: order.customerNote,
     paymentMethod: order.paymentMethod,
-    amountToCollect: outcome ? outcome.collected : isCashDue(order) ? order.total.toFixed(2) : "0.00",
+    amountToCollect: outcome ? outcome.collected : cashDueOf(order).toFixed(2),
     result: outcome?.result ?? null,
     failReason: outcome?.reason ?? null,
     completedAt: outcome?.at ?? null,
@@ -108,9 +112,9 @@ export const riderService = {
                     result: delivered ? "DELIVERED" : "FAILED",
                     reason: delivered ? null : (entry.note ?? "").slice(FAILED_NOTE_PREFIX.length) || null,
                     collected:
-                        (delivered && entry.order.paymentMethod === PaymentMethod.COD) || (!delivered && isCashDue(entry.order))
+                        delivered && entry.order.paymentMethod === PaymentMethod.COD
                             ? entry.order.total.toFixed(2)
-                            : "0.00",
+                            : cashDueOf(entry.order).toFixed(2),
                     at: entry.createdAt,
                 },
             });
@@ -124,9 +128,9 @@ export const riderService = {
 
     markDelivered: async (orderId: string, riderId: string, payload: MarkDeliveredPayload) => {
         const order = await findShippedOrder(orderId);
-        const cashDue = isCashDue(order);
+        const cashDue = cashDueOf(order);
 
-        if (cashDue && !payload.cashCollected) {
+        if (cashDue.gt(0) && !payload.cashCollected) {
             throw new AppError("Confirm that you collected the cash before marking this order delivered", 400);
         }
 
@@ -150,7 +154,7 @@ export const riderService = {
                 data: {
                     orderId: order.id,
                     status: OrderStatus.DELIVERED,
-                    note: cashDue ? `Order delivered · ${formatTaka(order.total)} cash collected by rider` : "Order delivered",
+                    note: cashDue.gt(0) ? `Order delivered · ${formatTaka(cashDue)} cash collected by rider` : "Order delivered",
                     changedById: riderId,
                 },
             });

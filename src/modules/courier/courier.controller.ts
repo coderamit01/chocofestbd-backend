@@ -7,6 +7,7 @@ import { courierService } from "./courier.service";
 import { courierParamSchema, pathaoLocationSchema } from "./courier.validation";
 
 const orderIdSchema = z.object({ orderId: z.string().min(1) });
+const phoneSchema = z.object({ phone: z.string().regex(/^01[3-9]\d{8}$/, { error: "Enter a valid phone number" }) });
 
 const ok = <T>(res: Response, message: string, data: T) => sendResponse(res, { statusCode: 200, success: true, message, data });
 
@@ -72,6 +73,12 @@ export const courierController = {
         const { orderId } = orderIdSchema.parse(req.params);
         res.setHeader("Cache-Control", "no-store");
         ok(res, "Fraud check retrieved", await courierService.fraudCheck(orderId));
+    }),
+
+    phoneFraudCheck: catchAsync(async (req: Request, res: Response) => {
+        const { phone } = phoneSchema.parse(req.query);
+        res.setHeader("Cache-Control", "no-store");
+        ok(res, "Fraud check retrieved", await courierService.phoneFraudCheck(phone));
     }),
 
     requestReturn: catchAsync(async (req: Request, res: Response) => {
