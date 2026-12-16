@@ -388,6 +388,7 @@ const buildSchemas = (strict: boolean) => ({
     ),
     payment: objectOf(
         {
+            note: text("Payment note", 500),
             cod: objectOf(
                 {
                     enabled: flag("Cash on delivery enabled", true),

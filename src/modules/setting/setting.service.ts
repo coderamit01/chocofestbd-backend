@@ -301,6 +301,7 @@ export const settingService = {
                 searchConsoleCode: integrations.gscVerification,
             },
             paymentMethods,
+            paymentNote: payment.value.note,
             inventory: {
                 showOutOfStock: inventory.value.showOutOfStock,
                 showStockCount: inventory.value.showStockCount,
