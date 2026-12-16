@@ -68,6 +68,17 @@ export const courierController = {
         ok(res, `${result.sent} sent${result.failed ? `, ${result.failed} failed` : ""}`, result);
     }),
 
+    fraudCheck: catchAsync(async (req: Request, res: Response) => {
+        const { orderId } = orderIdSchema.parse(req.params);
+        res.setHeader("Cache-Control", "no-store");
+        ok(res, "Fraud check retrieved", await courierService.fraudCheck(orderId));
+    }),
+
+    requestReturn: catchAsync(async (req: Request, res: Response) => {
+        const { orderId } = orderIdSchema.parse(req.params);
+        ok(res, "Return requested", await courierService.requestReturn(orderId, req.user!.id));
+    }),
+
     refresh: catchAsync(async (req: Request, res: Response) => {
         const { orderId } = orderIdSchema.parse(req.params);
         ok(res, "Courier status updated", await courierService.refresh(orderId));

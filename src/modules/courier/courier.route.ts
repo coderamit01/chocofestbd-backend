@@ -29,6 +29,8 @@ router.post("/pathao/quote", Authentication(...orderStaff), validateRequest(path
 router.post("/orders/bulk", Authentication(...orderStaff), validateRequest(bulkSendSchema), courierController.sendBulk);
 router.get("/orders/:orderId/options", Authentication(...orderStaff), courierController.sendOptions);
 router.post("/orders/:orderId/send", Authentication(...orderStaff), validateRequest(sendToCourierSchema), courierController.send);
+router.get("/orders/:orderId/fraud-check", Authentication(...orderStaff), courierController.fraudCheck);
+router.post("/orders/:orderId/return", Authentication(...orderStaff), courierController.requestReturn);
 router.post("/orders/:orderId/refresh", Authentication(...orderStaff), courierController.refresh);
 
 

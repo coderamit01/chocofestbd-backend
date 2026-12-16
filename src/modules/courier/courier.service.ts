@@ -4,12 +4,15 @@ import type { Prisma } from "../../generated/prisma/client";
 import { AppError } from "../../helpers/AppError";
 import { prisma } from "../../lib/prisma";
 import { applyCourierOrderStatus } from "../order/order.service";
-import { pathao, type PathaoArea, type PathaoCity, type PathaoZone } from "./courier.pathao";
+import { PATHAO_DELIVERY_TYPE, PATHAO_ITEM_TYPE, pathao, type PathaoArea, type PathaoCity, type PathaoZone } from "./courier.pathao";
 import { courierCredentials, loadCourierSettings, saveCourierSettings, toCourierSettingsView } from "./courier.settings";
 import { steadfast } from "./courier.steadfast";
+import { COURIER_NOTE_MAX } from "./courier.validation";
 import type { BulkSendPayload, PathaoQuotePayload, SendToCourierPayload, UpdateCourierSettingsPayload } from "./courier.validation";
 
 const COURIER_NAMES: Record<Courier, string> = { PATHAO: "Pathao", STEADFAST: "Steadfast" };
+
+const RETURN_REQUESTED_NOTE = "Return requested on Steadfast";
 
 /** Orders can go to a courier once confirmed, and before they ship */
 const SENDABLE_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.PACKED];
@@ -256,7 +259,7 @@ const book = async (order: CourierOrder, payload: SendToCourierPayload, userId: 
         throw new AppError(`${courierName} is turned off. Turn it on in Settings › Couriers.`, 409);
     }
 
-    const note = [payload.note, order.customerNote].filter(Boolean).join(" · ").slice(0, 250);
+    const note = payload.courier === Courier.STEADFAST ? payload.note.replace(/[{};<>$]/g, " ") : payload.note;
     let booked: { consignmentId: string; trackingCode: string | null; status: string; fee: number | null };
 
     if (payload.courier === Courier.PATHAO) {
@@ -271,9 +274,11 @@ const book = async (order: CourierOrder, payload: SendToCourierPayload, userId: 
             zoneId: parcel.zoneId,
             areaId: parcel.areaId,
             weight: parcel.weight,
-            quantity: itemCount(order),
+            quantity: parcel.quantity ?? itemCount(order),
+            deliveryType: parcel.deliveryType,
+            itemType: parcel.itemType,
             amountToCollect: payload.codAmount,
-            description: parcelDescription(order),
+            description: parcel.description || parcelDescription(order),
             instruction: note,
         });
         booked = {
@@ -426,6 +431,8 @@ export const courierService = {
             defaultCourier: settings.defaultCourier,
             enabled: { PATHAO: settings.pathao.enabled, STEADFAST: settings.steadfast.enabled },
             codAmount: defaultCodAmount(full),
+            quantity: itemCount(order),
+            description: parcelDescription(order),
             pathao: pathaoMatch && { ...pathaoMatch, weight: settings.pathao.defaultWeight, environment: settings.pathao.environment },
         };
     },
@@ -453,11 +460,11 @@ export const courierService = {
                     const match = await matchPathao(credentials.pathao, order);
                     if (!match.storeId) throw new AppError("No Pathao store found", 400);
                     if (!match.city || !match.zone) throw new AppError("Couldn’t match the address to a Pathao city and zone. Send it from the order page.", 400);
-                    pathaoParcel = { storeId: match.storeId, cityId: match.city.city_id, zoneId: match.zone.zone_id, areaId: match.area?.area_id ?? null, weight: credentials.pathao.defaultWeight };
+                    pathaoParcel = { storeId: match.storeId, cityId: match.city.city_id, zoneId: match.zone.zone_id, areaId: match.area?.area_id ?? null, weight: credentials.pathao.defaultWeight, deliveryType: PATHAO_DELIVERY_TYPE, itemType: PATHAO_ITEM_TYPE, description: "" };
                 }
 
                 const full = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true, paymentStatus: true } });
-                const { consignmentId } = await book(order, { courier, codAmount: defaultCodAmount(full), note: "", pathao: pathaoParcel }, userId);
+                const { consignmentId } = await book(order, { courier, codAmount: defaultCodAmount(full), note: (order.customerNote ?? "").slice(0, COURIER_NOTE_MAX[courier]), pathao: pathaoParcel }, userId);
                 results.push({ orderId, orderNumber, ok: true, message: consignmentId });
             } catch (error) {
                 results.push({ orderId, orderNumber, ok: false, message: error instanceof Error ? error.message : "Couldn’t send" });
@@ -465,6 +472,34 @@ export const courierService = {
         }
 
         return { sent: results.filter((result) => result.ok).length, failed: results.filter((result) => !result.ok).length, results };
+    },
+
+    fraudCheck: async (orderId: string) => {
+        const order = await findOrder(orderId);
+        return steadfast.fraudCheck((await courierCredentials()).steadfast, order.recipientPhone);
+    },
+
+    requestReturn: async (orderId: string, userId: string) => {
+        const order = await findOrder(orderId);
+        if (order.courier !== Courier.STEADFAST || !order.courierConsignmentId) {
+            throw new AppError("Only parcels booked on Steadfast can be returned from here", 400);
+        }
+        if (order.status === OrderStatus.DELIVERED || order.status === OrderStatus.RETURNED) {
+            throw new AppError("This parcel has already been delivered or returned", 409);
+        }
+
+        const requested = await prisma.orderStatusHistory.findFirst({
+            where: { orderId, note: { startsWith: RETURN_REQUESTED_NOTE } },
+            select: { id: true },
+        });
+        if (requested) throw new AppError("A return was already requested for this parcel", 409);
+
+        await steadfast.createReturn((await courierCredentials()).steadfast, order.courierConsignmentId);
+        await prisma.orderStatusHistory.create({
+            data: { orderId, status: order.status, note: `${RETURN_REQUESTED_NOTE} (${order.courierConsignmentId})`, changedById: userId },
+        });
+
+        return getCourierInfo(orderId);
     },
 
     /** Asks the courier for the latest status now */

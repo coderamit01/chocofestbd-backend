@@ -21,6 +21,11 @@ const weight = z
     .min(PATHAO_WEIGHT.min, { error: `Weight must be at least ${PATHAO_WEIGHT.min} kg` })
     .max(PATHAO_WEIGHT.max, { error: `Weight must be at most ${PATHAO_WEIGHT.max} kg` });
 
+export const COURIER_NOTE_MAX = { STEADFAST: 480, PATHAO: 300 } as const;
+
+const deliveryType = z.union([z.literal(48), z.literal(12)], { error: "Choose normal or on-demand delivery" }).default(48);
+const itemType = z.union([z.literal(2), z.literal(1)], { error: "Choose parcel or document" }).default(2);
+
 const courierField = z.enum(Courier, { error: "Courier must be PATHAO or STEADFAST" });
 
 const pathaoFields = {
@@ -74,6 +79,10 @@ const pathaoParcel = z.strictObject(
         zoneId: z.number({ error: "Choose the Pathao zone" }).int().positive(),
         areaId: z.number().int().positive().nullable().default(null),
         weight: weight.default(0.5),
+        deliveryType,
+        itemType,
+        quantity: z.number({ error: "Quantity must be a number" }).int().min(1, { error: "Quantity must be at least 1" }).max(1000).optional(),
+        description: text("Item description", 200),
     },
     unrecognizedKeys,
 );
@@ -83,11 +92,12 @@ export const sendToCourierSchema = z.strictObject(
     {
         courier: courierField,
         codAmount: z.number({ error: "COD amount must be a number" }).min(0, { error: "COD amount can’t be negative" }).max(1_000_000),
-        note: text("Note", 250),
+        note: text("Note", COURIER_NOTE_MAX.STEADFAST),
         pathao: pathaoParcel.optional(),
     },
     unrecognizedKeys,
-).refine((data) => data.courier !== Courier.PATHAO || !!data.pathao, { error: "Choose the Pathao store, city and zone", path: ["pathao"] });
+).refine((data) => data.courier !== Courier.PATHAO || !!data.pathao, { error: "Choose the Pathao store, city and zone", path: ["pathao"] })
+    .refine((data) => data.note.length <= COURIER_NOTE_MAX[data.courier], { error: "The rider note is too long for this courier", path: ["note"] });
 
 /** Price estimate before sending to Pathao */
 export const pathaoQuoteSchema = z.strictObject(
@@ -96,6 +106,8 @@ export const pathaoQuoteSchema = z.strictObject(
         cityId: z.number().int().positive(),
         zoneId: z.number().int().positive(),
         weight: weight.default(0.5),
+        deliveryType,
+        itemType,
     },
     unrecognizedKeys,
 );

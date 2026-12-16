@@ -13,7 +13,6 @@ import { locationService } from "../location/location.service";
 import type {
     AdminCreateOrderPayload,
     BulkOrderStatusPayload,
-    DeleteOrdersPayload,
     GetPaymentsQuery,
     OrderCountsQuery,
     OrderFilters,
@@ -869,29 +868,97 @@ const releaseCoupon = async (tx: Tx, couponId: string) => {
     `;
 };
 
-const releasedStatuses: OrderStatus[] = [OrderStatus.CANCELLED, OrderStatus.RETURNED];
+const CUSTOMER_HISTORY_LIMIT = 4;
 
-const deleteOrder = async (orderId: string) => {
-    const order = await prisma.order.findUnique({
-        where: { id: orderId },
-        select: { id: true, status: true, couponId: true },
-    });
+const loadCustomerHistory = async (order: { id: string; userId: string | null; recipientPhone: string; createdAt: Date }) => {
+    const where: Prisma.OrderWhereInput = {
+        id: { not: order.id },
+        OR: [{ recipientPhone: order.recipientPhone }, ...(order.userId ? [{ userId: order.userId }] : [])],
+    };
 
-    if (!order) {
-        throw new AppError("Order not found", 404);
+    const [groups, recent, boughtItems] = await Promise.all([
+        prisma.order.groupBy({
+            by: ["status"],
+            where,
+            _count: { _all: true },
+            _sum: { total: true },
+            _min: { createdAt: true },
+            _max: { createdAt: true },
+        }),
+        prisma.order.findMany({
+            where,
+            select: {
+                id: true,
+                orderNumber: true,
+                status: true,
+                total: true,
+                createdAt: true,
+                items: { select: { quantity: true } },
+            },
+            orderBy: { createdAt: "desc" },
+            take: CUSTOMER_HISTORY_LIMIT,
+        }),
+        prisma.orderItem.findMany({
+            where: { order: { ...where, status: OrderStatus.DELIVERED } },
+            select: {
+                productId: true,
+                productName: true,
+                productImage: true,
+                quantity: true,
+                lineTotal: true,
+                order: { select: { createdAt: true } },
+            },
+            orderBy: { order: { createdAt: "desc" } },
+        }),
+    ]);
+
+    const groupOf = (status: OrderStatus) => groups.find((group) => group.status === status);
+    const countOf = (status: OrderStatus) => groupOf(status)?._count._all ?? 0;
+    const sumOf = (status: OrderStatus) => groupOf(status)?._sum.total ?? new Decimal(0);
+    const times = (dates: (Date | null)[]) => dates.filter((date): date is Date => !!date).map((date) => date.getTime());
+    const lastOrderTimes = times(groups.map((group) => group._max.createdAt));
+
+    const products = new Map<string, { id: string; name: string; image: string | null; quantity: number; spent: Decimal; lastBoughtAt: Date }>();
+    for (const item of boughtItems) {
+        const key = item.productId ?? item.productName;
+        const product = products.get(key);
+        if (product) {
+            product.quantity += item.quantity;
+            product.spent = product.spent.add(item.lineTotal);
+        } else {
+            products.set(key, {
+                id: key,
+                name: item.productName,
+                image: item.productImage,
+                quantity: item.quantity,
+                spent: item.lineTotal,
+                lastBoughtAt: item.order.createdAt,
+            });
+        }
     }
 
-    await prisma.$transaction(async (tx) => {
-        if (!releasedStatuses.includes(order.status)) {
-            await releaseStock(tx, order.id, order.status !== OrderStatus.DELIVERED);
+    const delivered = countOf(OrderStatus.DELIVERED);
+    const totalSpent = sumOf(OrderStatus.DELIVERED);
 
-            if (order.couponId) {
-                await releaseCoupon(tx, order.couponId);
-            }
-        }
-
-        await tx.order.delete({ where: { id: order.id } });
-    });
+    return {
+        totalOrders: groups.reduce((sum, group) => sum + group._count._all, 0),
+        delivered,
+        cancelled: countOf(OrderStatus.CANCELLED),
+        cancelledAmount: sumOf(OrderStatus.CANCELLED),
+        returned: countOf(OrderStatus.RETURNED),
+        totalSpent,
+        averageOrder: delivered ? totalSpent.div(delivered) : new Decimal(0),
+        productsBought: boughtItems.reduce((sum, item) => sum + item.quantity, 0),
+        customerSince: new Date(Math.min(order.createdAt.getTime(), ...times(groups.map((group) => group._min.createdAt)))),
+        lastOrderAt: lastOrderTimes.length ? new Date(Math.max(...lastOrderTimes)) : null,
+        topProducts: [...products.values()]
+            .sort((a, b) => b.quantity - a.quantity || b.spent.comparedTo(a.spent))
+            .slice(0, CUSTOMER_HISTORY_LIMIT),
+        orders: recent.map(({ items, ...rest }) => ({
+            ...rest,
+            itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
+        })),
+    };
 };
 
 type StatusChange = {
@@ -1372,7 +1439,7 @@ export const orderService = {
 
         const productIds = order.items.map((item) => item.productId).filter((id): id is string => !!id);
 
-        const [numbering, zone, products, names, rejected] = await Promise.all([
+        const [numbering, zone, products, names, rejected, customerHistory] = await Promise.all([
             getSetting("numbering"),
             prisma.deliveryZone.findUnique({
                 where: { name: order.deliveryZoneName },
@@ -1388,6 +1455,7 @@ export const orderService = {
                 select: { note: true },
                 orderBy: { createdAt: "desc" },
             }),
+            loadCustomerHistory({ id: order.id, userId: order.user?.id ?? null, recipientPhone: order.recipientPhone, createdAt: order.createdAt }),
         ]);
 
         const categories = new Map(products.map((product) => [product.id, product.category.name]));
@@ -1399,6 +1467,7 @@ export const orderService = {
             ...withInvoiceNumber(rest, numbering.invoicePrefix),
             user: user && { id: user.id, name: user.name, email, phone: user.phone },
             customerOrderCount: user?._count.orders ?? 1,
+            customerHistory,
             items: order.items.map((item) => ({
                 ...item,
                 categoryName: item.productId ? (categories.get(item.productId) ?? null) : null,
@@ -1659,30 +1728,6 @@ export const orderService = {
         }
 
         return { updated, failed };
-    },
-
-    deleteOrders: async (payload: DeleteOrdersPayload) => {
-        const orders = await prisma.order.findMany({
-            where: { id: { in: payload.orderIds } },
-            select: { id: true, orderNumber: true },
-        });
-
-        const failed: { orderNumber: string; message: string }[] = [];
-        let deleted = 0;
-
-        for (const order of orders) {
-            try {
-                await deleteOrder(order.id);
-                deleted += 1;
-            } catch (error) {
-                failed.push({
-                    orderNumber: order.orderNumber,
-                    message: error instanceof AppError ? error.message : "Could not delete this order",
-                });
-            }
-        }
-
-        return { deleted, failed };
     },
 
     getPayments: async (query: GetPaymentsQuery) => {

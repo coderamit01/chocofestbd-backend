@@ -140,6 +140,8 @@ export const pathao = {
             areaId: number | null;
             weight: number;
             quantity: number;
+            deliveryType: number;
+            itemType: number;
             amountToCollect: number;
             description: string;
             instruction: string;
@@ -154,8 +156,8 @@ export const pathao = {
             recipient_city: order.cityId,
             recipient_zone: order.zoneId,
             ...(order.areaId && { recipient_area: order.areaId }),
-            delivery_type: PATHAO_DELIVERY_TYPE,
-            item_type: PATHAO_ITEM_TYPE,
+            delivery_type: order.deliveryType,
+            item_type: order.itemType,
             special_instruction: order.instruction,
             item_quantity: order.quantity,
             item_weight: order.weight,
@@ -163,11 +165,11 @@ export const pathao = {
             item_description: order.description,
         }),
 
-    price: (config: PathaoConfig, quote: { storeId: number; cityId: number; zoneId: number; weight: number }) =>
+    price: (config: PathaoConfig, quote: { storeId: number; cityId: number; zoneId: number; weight: number; deliveryType: number; itemType: number }) =>
         request<{ price?: number; discount?: number; final_price?: number; cod_percentage?: number }>(config, "POST", "/merchant/price-plan", {
             store_id: quote.storeId,
-            item_type: PATHAO_ITEM_TYPE,
-            delivery_type: PATHAO_DELIVERY_TYPE,
+            item_type: quote.itemType,
+            delivery_type: quote.deliveryType,
             item_weight: quote.weight,
             recipient_city: quote.cityId,
             recipient_zone: quote.zoneId,

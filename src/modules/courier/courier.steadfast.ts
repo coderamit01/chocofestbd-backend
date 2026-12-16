@@ -9,7 +9,31 @@ const BASE_URL = "https://portal.packzy.com/api/v1";
 
 type SteadfastConfig = CourierCredentials["steadfast"];
 
-type SteadfastResponse = { status?: number; message?: string; errors?: Record<string, string[] | string> };
+type SteadfastResponse = { status?: number | string; message?: string; errors?: Record<string, string[] | string> };
+
+const reportsFailure = (status: number | string | undefined) =>
+    typeof status === "number" ? status !== 200 : Number(status) >= 400;
+
+const toCount = (value: unknown) => {
+    const count = Number(value);
+    return value === null || value === undefined || value === "" || !Number.isFinite(count) ? null : count;
+};
+
+const toPercent = (value: unknown) => {
+    const percent = Number.parseFloat(String(value ?? ""));
+    return Number.isFinite(percent) ? percent : null;
+};
+
+type FraudCheckResponse = SteadfastResponse & {
+    delivery_ratio?: number | string | null;
+    success_ratio?: number | string | null;
+    delivered_count?: number | string | null;
+    total_delivered?: number | string | null;
+    cancelled_count?: number | string | null;
+    total_cancelled?: number | string | null;
+    total_fraud_reports?: unknown[] | number | null;
+    fraud_categories?: unknown[] | null;
+};
 
 const firstError = (body: SteadfastResponse | null) => {
     const value = body?.errors && Object.values(body.errors)[0];
@@ -34,7 +58,7 @@ const request = async <T extends SteadfastResponse>(config: SteadfastConfig, met
     const body = (await response.json().catch(() => null)) as T | null;
 
     // Steadfast also reports failures inside a 200 response, in its own status field
-    if (!response.ok || !body || (body.status !== undefined && body.status !== 200)) {
+    if (!response.ok || !body || reportsFailure(body.status)) {
         throw new AppError(`Steadfast: ${firstError(body) ?? response.statusText}`, response.status === 422 ? 400 : 502);
     }
 
@@ -81,4 +105,22 @@ export const steadfast = {
     status: async (config: SteadfastConfig, consignmentId: string) =>
         (await request<SteadfastResponse & { delivery_status?: string }>(config, "GET", `/status_by_cid/${encodeURIComponent(consignmentId)}`))
             .delivery_status ?? "unknown",
+
+    fraudCheck: async (config: SteadfastConfig, phone: string) => {
+        const body = await request<FraudCheckResponse>(config, "GET", `/fraud_check/score/${encodeURIComponent(phone)}`);
+        const delivered = toCount(body.delivered_count ?? body.total_delivered);
+        const returned = toCount(body.cancelled_count ?? body.total_cancelled);
+        const finished = (delivered ?? 0) + (returned ?? 0);
+        const reports = body.total_fraud_reports ?? body.fraud_categories;
+
+        return {
+            successRate: finished ? Math.round(((delivered ?? 0) / finished) * 100) : delivered === null ? toPercent(body.delivery_ratio ?? body.success_ratio) : null,
+            delivered,
+            returned,
+            reports: Array.isArray(reports) ? reports.length : toCount(reports),
+        };
+    },
+
+    createReturn: (config: SteadfastConfig, consignmentId: string) =>
+        request<SteadfastResponse & { id?: number }>(config, "POST", "/create_return_request", { consignment_id: consignmentId }),
 };
