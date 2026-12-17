@@ -166,8 +166,8 @@ const buildProductFilters = async (query: GetAllProductsQuery, onlyActiveCategor
             categoryWhere.isActive = true;
         }
 
-        const foundCategory = await prisma.category.findFirst({
-            where: { ...categoryWhere, slug: category },
+        const foundCategories = await prisma.category.findMany({
+            where: { ...categoryWhere, slug: { in: category } },
             select: {
                 id: true,
                 children: {
@@ -177,16 +177,16 @@ const buildProductFilters = async (query: GetAllProductsQuery, onlyActiveCategor
             },
         });
 
-        if (!foundCategory) {
+        if (!foundCategories.length) {
             throw new AppError("Category not found", 404);
         }
 
-        const categoryIds = [foundCategory.id, ...foundCategory.children.map((child) => child.id)];
+        const categoryIds = foundCategories.flatMap((found) => [found.id, ...found.children.map((child) => child.id)]);
         filters.push({ categoryId: { in: categoryIds } });
     }
 
     if (brand) {
-        filters.push({ brand: { slug: brand, deletedAt: null } });
+        filters.push({ brand: { slug: { in: brand }, deletedAt: null } });
     }
 
     if (tag) {

@@ -455,6 +455,7 @@ const adminOrderListSelect = {
     paymentSender: true,
     paymentTransactionId: true,
     user: { select: { id: true, name: true } },
+    statusHistory: { where: staffNoteWhere, select: { note: true }, take: 1 },
 } satisfies Prisma.OrderSelect;
 
 const adminOrderSelect = {
@@ -515,6 +516,11 @@ const allowedNextStatuses: Record<OrderStatus, OrderStatus[]> = {
     [OrderStatus.RETURNED]: [],
     [OrderStatus.CANCELLED]: [],
 };
+
+const CLOSED_STATUSES: OrderStatus[] = [OrderStatus.RETURNED, OrderStatus.CANCELLED];
+
+const staffNextStatuses = (current: OrderStatus): OrderStatus[] =>
+    CLOSED_STATUSES.includes(current) ? [] : Object.values(OrderStatus).filter((status) => status !== current);
 
 const ORDER_STEP_SEQUENCE: OrderStatus[] = [
     OrderStatus.PENDING,
@@ -760,7 +766,7 @@ const rejectReasonOf = (note: string | null | undefined) => {
     return note.slice(PAYMENT_REJECTED_NOTE.length).replace(/^\s*[—:-]\s*/, "").trim() || null;
 };
 
-const refundedAmountOf = (order: { total: Decimal; paymentStatus: PaymentStatus; statusHistory: { note: string | null; status: OrderStatus }[] }) => {
+const refundedAmountOf = (order: { total: Decimal; deliveredAt: Date | null; paymentStatus: PaymentStatus; statusHistory: { note: string | null; status: OrderStatus }[] }) => {
     const recorded = order.statusHistory.reduce((sum, entry) => {
         const match = entry.note?.match(REFUND_NOTE);
         return match ? sum.add(match[1]!) : sum;
@@ -979,6 +985,8 @@ const changeOrderStatus = async (orderId: string, change: StatusChange, changedB
             status: true,
             paymentMethod: true,
             paymentStatus: true,
+            paymentVerifiedAt: true,
+            confirmedAt: true,
             couponId: true,
         },
     });
@@ -991,7 +999,10 @@ const changeOrderStatus = async (orderId: string, change: StatusChange, changedB
         throw new AppError(`Order is already ${change.status.toLowerCase()}`, 400);
     }
 
-    if (!allowedNextStatuses[order.status].includes(change.status)) {
+    const isStaffChange = changedById !== null && !ownerId;
+    const nextStatuses = isStaffChange ? staffNextStatuses(order.status) : allowedNextStatuses[order.status];
+
+    if (!nextStatuses.includes(change.status)) {
         throw new AppError(
             `Cannot change order from ${order.status.toLowerCase()} to ${change.status.toLowerCase()}`,
             400,
@@ -1012,9 +1023,23 @@ const changeOrderStatus = async (orderId: string, change: StatusChange, changedB
     const fromIndex = ORDER_STEP_SEQUENCE.indexOf(order.status);
     const toIndex = ORDER_STEP_SEQUENCE.indexOf(change.status);
     const skippedSteps = fromIndex >= 0 && toIndex > fromIndex + 1 ? ORDER_STEP_SEQUENCE.slice(fromIndex + 1, toIndex) : [];
+    const isMovedBack = toIndex >= 0 && toIndex < fromIndex;
+
+    if (isMovedBack && order.status === OrderStatus.DELIVERED) {
+        data.deliveredAt = null;
+
+        const wasPaidOnDelivery =
+            order.paymentMethod === PaymentMethod.COD &&
+            order.paymentStatus === PaymentStatus.PAID &&
+            !order.paymentVerifiedAt;
+
+        if (wasPaidOnDelivery) {
+            data.paymentStatus = PaymentStatus.UNPAID;
+        }
+    }
 
     if (change.status === OrderStatus.CONFIRMED || skippedSteps.includes(OrderStatus.CONFIRMED)) {
-        data.confirmedAt = now;
+        data.confirmedAt = order.confirmedAt ?? now;
         data.invoiceNumber =
             order.invoiceNumber ?? buildInvoiceNumber((await getSetting("numbering")).invoicePrefix, order.orderNumber);
     }
@@ -1022,7 +1047,7 @@ const changeOrderStatus = async (orderId: string, change: StatusChange, changedB
     if (change.status === OrderStatus.DELIVERED) {
         data.deliveredAt = now;
 
-        if (order.paymentMethod === PaymentMethod.COD) {
+        if (order.paymentMethod === PaymentMethod.COD && order.paymentStatus === PaymentStatus.UNPAID) {
             data.paymentStatus = PaymentStatus.PAID;
         }
     }
@@ -1031,6 +1056,10 @@ const changeOrderStatus = async (orderId: string, change: StatusChange, changedB
         data.cancelledAt = now;
         data.cancelReason = change.cancelReason ?? null;
     }
+
+    const defaultNote = isMovedBack
+        ? `Order moved back to ${change.status.toLowerCase()}`
+        : (statusNotes[change.status] ?? null);
 
     const isReleased = change.status === OrderStatus.CANCELLED || change.status === OrderStatus.RETURNED;
 
@@ -1064,7 +1093,7 @@ const changeOrderStatus = async (orderId: string, change: StatusChange, changedB
             data: {
                 orderId: order.id,
                 status: change.status,
-                note: change.note ?? change.cancelReason ?? statusNotes[change.status] ?? null,
+                note: change.note ?? change.cancelReason ?? defaultNote,
                 changedById,
                 createdAt: new Date(now.getTime() + skippedSteps.length),
             },
@@ -1398,7 +1427,11 @@ export const orderService = {
         ]);
 
         return {
-            orders: orders.map((order) => withInvoiceNumber(order, numbering.invoicePrefix)),
+            orders: orders.map(({ statusHistory, ...order }) => ({
+                ...withInvoiceNumber(order, numbering.invoicePrefix),
+                source: statusHistory.length ? "staff" : "website",
+                sourceName: readStaffNote(statusHistory).source,
+            })),
             meta: paginationMeta(query, total),
         };
     },
@@ -1478,7 +1511,7 @@ export const orderService = {
             advanceAmount: advance,
             paidAmount: amountPaid(order),
             deliveryZone: { name: order.deliveryZoneName, estimatedDays: zone?.estimatedDays ?? null },
-            nextStatuses: allowedNextStatuses[order.status],
+            nextStatuses: staffNextStatuses(order.status),
             refundedAmount: refundedAmountOf(order),
             paymentVerification: {
                 status: verificationOf(order),
@@ -1881,6 +1914,7 @@ export const orderService = {
                 id: true,
                 status: true,
                 total: true,
+                deliveredAt: true,
                 paymentStatus: true,
                 statusHistory: { select: { note: true, status: true } },
             },

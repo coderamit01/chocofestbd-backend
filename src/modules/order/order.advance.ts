@@ -1,9 +1,9 @@
 import { Prisma } from "../../generated/prisma/client";
-import { OrderStatus, PaymentStatus } from "../../generated/prisma/enums";
+import { PaymentStatus } from "../../generated/prisma/enums";
 
 const Decimal = Prisma.Decimal;
 type Decimal = Prisma.Decimal;
-type HistoryNote = { note: string | null; status?: OrderStatus };
+type HistoryNote = { note: string | null };
 
 const STAFF_NOTE = "Order placed by staff";
 const STAFF_NOTE_PATTERN = /^Order placed by staff(?: · Advance ৳(\d+(?:\.\d+)?) paid by [^·]+)?(?: · from (.+))?$/;
@@ -27,8 +27,7 @@ export const amountDue = (order: { total: Decimal; paymentStatus: PaymentStatus;
     return advance ? Decimal.max(order.total.sub(advance), 0) : new Decimal(0);
 };
 
-export const amountPaid = (order: { total: Decimal; statusHistory: { note: string | null; status: OrderStatus }[] }) => {
+export const amountPaid = (order: { total: Decimal; deliveredAt: Date | null; statusHistory: HistoryNote[] }) => {
     const { advance } = readStaffNote(order.statusHistory);
-    const delivered = order.statusHistory.some((entry) => entry.status === OrderStatus.DELIVERED);
-    return advance && !delivered ? Decimal.min(advance, order.total) : order.total;
+    return advance && !order.deliveredAt ? Decimal.min(advance, order.total) : order.total;
 };

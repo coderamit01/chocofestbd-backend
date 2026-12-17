@@ -78,6 +78,7 @@ const getPeriodStats = async (range: ResolvedRange) => {
 
     let orders = 0;
     let validOrders = 0;
+    let validTotal = 0;
     let revenue = 0;
     let discountGiven = 0;
     let cancelledOrReturned = 0;
@@ -93,7 +94,8 @@ const getPeriodStats = async (range: ResolvedRange) => {
         }
 
         validOrders += count;
-        revenue += total;
+        validTotal += total;
+        if (row.status === OrderStatus.DELIVERED) revenue += total;
         discountGiven += toNumber(row._sum.discountAmount);
     }
 
@@ -101,7 +103,7 @@ const getPeriodStats = async (range: ResolvedRange) => {
         revenue: round(revenue),
         netProfit: round(profitRow?.profit ?? 0),
         orders,
-        averageOrderValue: validOrders ? round(revenue / validOrders) : 0,
+        averageOrderValue: validOrders ? round(validTotal / validOrders) : 0,
         newCustomers,
         discountGiven: round(discountGiven),
         cancelRate: orders ? round((cancelledOrReturned / orders) * 100, 1) : 0,

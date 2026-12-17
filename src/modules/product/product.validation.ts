@@ -2,7 +2,7 @@ import * as z from "zod";
 import { ProductStatus, StockStatus } from "../../generated/prisma/enums";
 import { paginationQuerySchema } from "../../shared/pagination";
 import { sanitizeHtml } from "../../lib/sanitize-html";
-import { booleanQuery, numberQuery, searchTermQuery, slugQuery } from "../../shared/filters";
+import { booleanQuery, numberQuery, searchTermQuery, slugListQuery, slugQuery } from "../../shared/filters";
 
 const unrecognizedKeysError = {
     error: (issue: z.core.$ZodRawIssue) =>
@@ -156,8 +156,8 @@ export const productSortOptions = ["newest", "price_low", "price_high", "popular
 
 const productListFields = {
     searchTerm: searchTermQuery,
-    category: slugQuery("Category"),
-    brand: slugQuery("Brand"),
+    category: slugListQuery("Category"),
+    brand: slugListQuery("Brand"),
     tag: slugQuery("Tag"),
     minPrice: numberQuery("Min price"),
     maxPrice: numberQuery("Max price"),

@@ -14,6 +14,18 @@ export const slugQuery = (label: string) =>
         .min(1, { error: `${label} cannot be empty` })
         .optional();
 
+export const slugListQuery = (label: string) =>
+    z
+        .string({ error: `${label} must be a string` })
+        .transform((value) => [...new Set(value.split(",").map((slug) => slug.trim()).filter(Boolean))])
+        .pipe(
+            z
+                .array(z.string())
+                .min(1, { error: `${label} cannot be empty` })
+                .max(50, { error: `Choose at most 50 options for ${label.toLowerCase()}` }),
+        )
+        .optional();
+
 export const numberQuery = (label: string) =>
     z.coerce
         .number({ error: `${label} must be a number` })
