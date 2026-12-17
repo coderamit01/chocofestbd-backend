@@ -93,6 +93,7 @@ const publicBrandSelect = {
     metaTitle: true,
     metaDescription: true,
     metaImage: true,
+    updatedAt: true,
     _count: { select: { products: { where: { status: ProductStatus.ACTIVE, deletedAt: null } } } },
 } satisfies Prisma.BrandSelect;
 
@@ -174,15 +175,13 @@ export const brandService = {
 
         const brand = await findBrandOrThrow(brandId, false);
 
-        const slug = fields.name ? buildSlug(fields.name) : null;
-
-        if (slug) {
-            await ensureSlugAvailable(slug, brandId);
+        if (fields.name) {
+            await ensureSlugAvailable(buildSlug(fields.name), brandId);
         }
 
         const uploaded = await uploadBrandImages(files);
 
-        const data: Prisma.BrandUpdateInput = { ...fields, ...(slug && { slug }) };
+        const data: Prisma.BrandUpdateInput = { ...fields };
 
         if (uploaded.logoKey) {
             data.logo = getFileUrl(uploaded.logoKey);

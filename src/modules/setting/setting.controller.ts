@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { catchAsync } from "../../shared/catchAsync";
 import { sendResponse } from "../../shared/sendResponse";
+import { getSeoHealth } from "./setting.seo";
 import { settingService } from "./setting.service";
 import { settingGroupParamSchema, settingImageParamSchema } from "./setting.validation";
 import type { SettingFiles } from "./setting.interface";
@@ -15,6 +16,13 @@ export const settingController = {
             message: "Settings retrieved successfully",
             data: settings,
         });
+    }),
+
+    getSeoHealth: catchAsync(async (_req: Request, res: Response) => {
+        const data = await getSeoHealth();
+
+        res.setHeader("Cache-Control", "no-store");
+        sendResponse(res, { statusCode: 200, success: true, message: "SEO health retrieved successfully", data });
     }),
 
     getShopByCategory: catchAsync(async (_req: Request, res: Response) => {

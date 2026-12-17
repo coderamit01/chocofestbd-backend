@@ -91,13 +91,11 @@ export const tagService = {
 
     updateTag: async (tagId: string, payload: TagPayload) => {
         await ensureTagExists(tagId);
-
-        const slug = buildSlug(payload.name);
-        await ensureSlugAvailable(slug, tagId);
+        await ensureSlugAvailable(buildSlug(payload.name), tagId);
 
         return prisma.tag.update({
             where: { id: tagId },
-            data: { ...payload, slug },
+            data: payload,
             select: tagSelect,
         });
     },

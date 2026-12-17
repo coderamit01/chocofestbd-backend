@@ -19,6 +19,7 @@ router.get("/shop-by-category", Authentication(...catalogEditors), settingContro
 router.put("/shop-by-category", Authentication(...catalogEditors), settingController.updateShopByCategory);
 router.get("/menus", Authentication(...catalogEditors), settingController.getMenus);
 router.put("/menus", Authentication(...catalogEditors), settingController.updateMenus);
+router.get("/seo-health", Authentication(...settingAdmins), settingController.getSeoHealth);
 router.get("/admin", Authentication(...settingAdmins), settingController.getAllSettings);
 router.get("/admin/:group", Authentication(...settingAdmins), settingController.getSettingGroup);
 router.put("/admin/:group", Authentication(...settingAdmins), settingController.updateSettingGroup);

@@ -192,11 +192,9 @@ const headerMenu = (strict: boolean) =>
                 defaultItems("header", [
                     ["Home", "PAGE", "/"],
                     ["Chocolates", "CUSTOM", "/category/chocolate"],
-                    ["Gift boxes", "CUSTOM", "/category/gift-boxes"],
                     ["Offers", "PAGE", "/offers", "Hot"],
                     ["Brands", "CUSTOM", "/brands"],
                     ["New arrivals", "CUSTOM", "/new-arrivals"],
-                    ["Blog", "CUSTOM", "/blog"],
                 ]),
             ),
         },
@@ -231,8 +229,7 @@ const buildMenus = (strict: boolean) =>
                 strict,
                 "Shop",
                 [
-                    ["Chocolates", "CUSTOM", "/category/chocolates"],
-                    ["Gift boxes", "CUSTOM", "/category/gift-boxes"],
+                    ["Chocolates", "CUSTOM", "/category/chocolate"],
                     ["Offers", "PAGE", "/offers"],
                     ["New arrivals", "CUSTOM", "/new-arrivals"],
                     ["All brands", "CUSTOM", "/brands"],
@@ -254,10 +251,8 @@ const buildMenus = (strict: boolean) =>
                 strict,
                 "Company",
                 [
-                    ["About us", "CUSTOM", "/about"],
-                    ["Corporate gifting", "CUSTOM", "/corporate-gifting"],
-                    ["Blog", "CUSTOM", "/blog"],
-                    ["Careers", "CUSTOM", "/careers"],
+                    ["About us", "PAGE", "/about-us"],
+                    ["Contact us", "PAGE", "/contact"],
                 ],
                 "footer3",
             ),
@@ -305,7 +300,6 @@ const buildStorefront = (strict: boolean) =>
                 8,
                 [
                     { label: "Offers", href: "/offers", icon: "percent", tag: "Hot" },
-                    { label: "Gift boxes", href: "/category/gift-boxes", icon: "gift", tag: "" },
                     { label: "Track order", href: "/track-order", icon: "truck", tag: "" },
                     { label: "Wishlist", href: "/wishlist", icon: "heart", tag: "" },
                 ],
@@ -335,7 +329,7 @@ const buildStorefront = (strict: boolean) =>
                 6,
                 [
                     { title: "Lindt Collections", category: "lindt", moreLabel: "View all Lindt" },
-                    { title: "Coffee Collections", category: "coffee-and-cappuccino", moreLabel: "View all coffee" },
+                    { title: "Coffee Collections", category: "nescafe-instant-coffee", moreLabel: "View all coffee" },
                     { title: "Kitkat Collections", category: "kitkat", moreLabel: "View all" },
                 ],
             ),

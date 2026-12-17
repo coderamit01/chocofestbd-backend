@@ -1,7 +1,7 @@
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../helpers/AppError";
 import { generateSlug } from "../../helpers/generateSlug";
-import type { Prisma } from "../../generated/prisma/client";
+import { ProductStatus, type Prisma } from "../../generated/prisma/client";
 import { paginationMeta, getPagination } from "../../shared/pagination";
 import { deleteFile, getFileUrl, uploadFile } from "../../lib/storage";
 import type { CategoryFiles } from "./category.interface";
@@ -110,6 +110,8 @@ const publicCategorySelect = {
     image: true,
     parentId: true,
     sortOrder: true,
+    updatedAt: true,
+    _count: { select: { products: { where: { status: ProductStatus.ACTIVE, deletedAt: null } } } },
 } satisfies Prisma.CategorySelect;
 
 export const categoryService = {
@@ -209,10 +211,8 @@ export const categoryService = {
             throw new AppError("Category not found", 404);
         }
 
-        const slug = fields.name ? buildSlug(fields.name) : null;
-
-        if (slug) {
-            await ensureSlugAvailable(slug, categoryId);
+        if (fields.name) {
+            await ensureSlugAvailable(buildSlug(fields.name), categoryId);
         }
 
         if (fields.parentId) {
@@ -224,7 +224,6 @@ export const categoryService = {
         const { parentId, ...rest } = fields;
         const data: Prisma.CategoryUpdateInput = {
             ...rest,
-            ...(slug && { slug }),
             ...(parentId !== undefined && {
                 parent: parentId ? { connect: { id: parentId } } : { disconnect: true },
             }),

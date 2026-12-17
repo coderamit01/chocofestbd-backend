@@ -77,6 +77,7 @@ export const productListSelect = {
     isFeatured: true,
     averageRating: true,
     reviewCount: true,
+    updatedAt: true,
     category: { select: { id: true, name: true, slug: true } },
     brand: { select: { id: true, name: true, slug: true } },
 } satisfies Prisma.ProductSelect;
@@ -87,7 +88,6 @@ const productAdminListSelect = {
     status: true,
     lowStockThreshold: true,
     soldCount: true,
-    updatedAt: true,
 } satisfies Prisma.ProductSelect;
 
 const productSortOrders: Record<ProductSortOption, Prisma.ProductOrderByWithRelationInput[]> = {

@@ -161,16 +161,13 @@ export const collectionService = {
             throw new AppError("endsAt must be after startsAt", 400);
         }
 
-        let slug: string | undefined;
-
         if (payload.title !== undefined && payload.title !== existing.title) {
-            slug = buildSlug(payload.title);
-            await ensureSlugAvailable(slug, collectionId);
+            await ensureSlugAvailable(buildSlug(payload.title), collectionId);
         }
 
         return prisma.collection.update({
             where: { id: collectionId },
-            data: { ...payload, ...(slug && { slug }) },
+            data: payload,
             select: collectionSelect,
         });
     },
