@@ -88,6 +88,7 @@ const productAdminListSelect = {
     status: true,
     lowStockThreshold: true,
     soldCount: true,
+    createdAt: true,
 } satisfies Prisma.ProductSelect;
 
 const productSortOrders: Record<ProductSortOption, Prisma.ProductOrderByWithRelationInput[]> = {
