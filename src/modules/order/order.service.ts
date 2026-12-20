@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../helpers/AppError";
+import { phoneVariants } from "../../helpers/phone";
 import { Prisma } from "../../generated/prisma/client";
 import { OrderStatus, PaymentMethod, PaymentStatus, ProductStatus, UserRole } from "../../generated/prisma/enums";
 import { getStockError, isInStock, stockSelect } from "../../helpers/stock";
@@ -260,9 +261,10 @@ const generateOrderNumber = async () => {
 };
 
 const findOrCreateGuestCustomer = async (tx: Tx, name: string, phone: string, email: string | undefined) => {
-    const existing = await tx.user.findUnique({
-        where: { phone },
+    const existing = await tx.user.findFirst({
+        where: { phone: { in: phoneVariants(phone) } },
         select: { id: true, isBanned: true, deletedAt: true },
+        orderBy: { accounts: { _count: "desc" } },
     });
 
     if (existing) {
@@ -1658,8 +1660,9 @@ export const orderService = {
     },
 
     createAdminOrder: async (payload: AdminCreateOrderPayload, adminId: string) => {
-        const existing = await prisma.user.findUnique({
-            where: { phone: payload.recipientPhone },
+        const existing = await prisma.user.findFirst({
+            where: { phone: { in: phoneVariants(payload.recipientPhone) } },
+            orderBy: { accounts: { _count: "desc" } },
             select: { id: true, isBanned: true, deletedAt: true },
         });
 

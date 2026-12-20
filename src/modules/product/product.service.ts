@@ -166,23 +166,28 @@ const buildProductFilters = async (query: GetAllProductsQuery, onlyActiveCategor
             categoryWhere.isActive = true;
         }
 
-        const foundCategories = await prisma.category.findMany({
-            where: { ...categoryWhere, slug: { in: category } },
-            select: {
-                id: true,
-                children: {
-                    where: categoryWhere,
-                    select: { id: true },
-                },
-            },
+        const allCategories = await prisma.category.findMany({
+            where: categoryWhere,
+            select: { id: true, slug: true, parentId: true },
         });
+        const roots = allCategories.filter((found) => category.includes(found.slug)).map((found) => found.id);
 
-        if (!foundCategories.length) {
+        if (!roots.length) {
             throw new AppError("Category not found", 404);
         }
 
-        const categoryIds = foundCategories.flatMap((found) => [found.id, ...found.children.map((child) => child.id)]);
-        filters.push({ categoryId: { in: categoryIds } });
+        const categoryIds = new Set(roots);
+        let added = true;
+        while (added) {
+            added = false;
+            allCategories.forEach((found) => {
+                if (found.parentId && categoryIds.has(found.parentId) && !categoryIds.has(found.id)) {
+                    categoryIds.add(found.id);
+                    added = true;
+                }
+            });
+        }
+        filters.push({ categoryId: { in: [...categoryIds] } });
     }
 
     if (brand) {

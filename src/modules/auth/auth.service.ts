@@ -5,9 +5,49 @@ import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "../../lib/auth";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../helpers/AppError";
+import { phoneVariants } from "../../helpers/phone";
 import { UserRole } from "../../generated/prisma/enums";
 import { ChangePasswordPayload, SignInPayload, SignUpPayload } from "./auth.validation";
 
+
+const findPhoneOwner = async (phone: string) => {
+    const owners = await prisma.user.findMany({
+        where: { phone: { in: phoneVariants(phone) } },
+        select: { id: true, role: true, isBanned: true, deletedAt: true, _count: { select: { accounts: true } } },
+    });
+
+    if (owners.some((owner) => owner._count.accounts > 0 || owner.role !== UserRole.CUSTOMER)) {
+        throw new AppError("An account with this phone number already exists", 409);
+    }
+
+    const guest = owners[0];
+
+    if (guest && (guest.isBanned || guest.deletedAt)) {
+        throw new AppError("This phone number cannot be used. Please contact us", 403);
+    }
+
+    return guest;
+};
+
+const claimGuestAccount = async (userId: string, payload: SignUpPayload, reqHeaders: IncomingHttpHeaders) => {
+    const { name, email, password, phone } = payload;
+    const hashed = await hashPassword(password);
+
+    await prisma.$transaction([
+        prisma.user.update({ where: { id: userId }, data: { name, email, emailVerified: false, ...(phone && { phone }) } }),
+        prisma.account.create({
+            data: { id: randomUUID(), accountId: userId, providerId: "credential", userId, password: hashed },
+        }),
+    ]);
+
+    const { headers, response } = await auth.api.signInEmail({
+        body: { email, password },
+        headers: fromNodeHeaders(reqHeaders),
+        returnHeaders: true,
+    });
+
+    return { user: response.user, headers };
+};
 
 export const AuthService = {
     signUp: async (payload: SignUpPayload, reqHeaders: IncomingHttpHeaders) => {
@@ -22,15 +62,10 @@ export const AuthService = {
             throw new AppError("An account with this email already exists", 409);
         }
 
-        if (phone) {
-            const phoneTaken = await prisma.user.findUnique({
-                where: { phone },
-                select: { id: true },
-            });
+        const guest = phone ? await findPhoneOwner(phone) : undefined;
 
-            if (phoneTaken) {
-                throw new AppError("An account with this phone number already exists", 409);
-            }
+        if (guest) {
+            return claimGuestAccount(guest.id, payload, reqHeaders);
         }
 
         const { headers, response } = await auth.api.signUpEmail({

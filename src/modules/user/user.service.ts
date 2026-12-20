@@ -2,6 +2,7 @@ import { prisma } from "../../lib/prisma";
 import type { Prisma } from "../../generated/prisma/client";
 import { OrderStatus, UserRole } from "../../generated/prisma/enums";
 import { AppError } from "../../helpers/AppError";
+import { phoneVariants } from "../../helpers/phone";
 import { paginationMeta, getPagination, type PaginationQuery } from "../../shared/pagination";
 import { deleteFile, getFileUrl, uploadFile } from "../../lib/storage";
 import type { AdjustPointsPayload, GetAllUsersQuery, GetCustomersQuery, UpdateUserPayload } from "./user.validation";
@@ -455,7 +456,7 @@ export const userService = {
 
         if (phoneChanged && payload.phone) {
             const phoneTaken = await prisma.user.findFirst({
-                where: { phone: payload.phone, NOT: { id: userId } },
+                where: { phone: { in: phoneVariants(payload.phone) }, NOT: { id: userId } },
                 select: { id: true },
             });
 
