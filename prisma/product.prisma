@@ -23,17 +23,20 @@ model Product {
   brandId    String?
   brand      Brand?   @relation(fields: [brandId], references: [id], onDelete: SetNull)
 
-  imageGallery  ProductImage[]
-  tags          Tag[]
-  reviews       ProductReview[]
-  orderItems    OrderItem[]
-  cartItems     CartItem[]
-  wishlists     Wishlist[]
-  coupons       CouponProduct[]
-  collections   CollectionProduct[]
-  soldCount     Int             @default(0)
-  averageRating Decimal         @default(0) @db.Decimal(2, 1)
-  reviewCount   Int             @default(0)
+  imageGallery       ProductImage[]
+  tags               Tag[]
+  reviews            ProductReview[]
+  orderItems         OrderItem[]
+  cartItems          CartItem[]
+  wishlists          Wishlist[]
+  coupons            CouponProduct[]
+  collections        CollectionProduct[]
+  boughtTogetherAuto Boolean                 @default(true)
+  boughtTogether     ProductBoughtTogether[] @relation("BoughtTogetherSource")
+  boughtTogetherOf   ProductBoughtTogether[] @relation("BoughtTogetherTarget")
+  soldCount          Int                     @default(0)
+  averageRating      Decimal                 @default(0) @db.Decimal(2, 1)
+  reviewCount        Int                     @default(0)
 
   metaTitle       String?
   metaDescription String?
@@ -51,6 +54,18 @@ model Product {
   @@index([price])
   @@index([createdAt])
   @@map("products")
+}
+
+model ProductBoughtTogether {
+  productId String
+  product   Product @relation("BoughtTogetherSource", fields: [productId], references: [id], onDelete: Cascade)
+  relatedId String
+  related   Product @relation("BoughtTogetherTarget", fields: [relatedId], references: [id], onDelete: Cascade)
+  position  Int     @default(0)
+
+  @@id([productId, relatedId])
+  @@index([relatedId])
+  @@map("product_bought_together")
 }
 
 model ProductImage {

@@ -57,6 +57,18 @@ export const productController = {
         });
     }),
 
+    getBoughtTogether: catchAsync(async (req: Request, res: Response) => {
+        const { productId } = productIdParamSchema.parse(req.params);
+        const products = await productService.getBoughtTogether(productId);
+
+        sendResponse(res, {
+            statusCode: 200,
+            success: true,
+            message: "Frequently bought together products retrieved successfully",
+            data: products,
+        });
+    }),
+
     getProductBySlug: catchAsync(async (req: Request, res: Response) => {
         const { slug } = productSlugParamSchema.parse(req.params);
         const product = await productService.getProductBySlug(slug);

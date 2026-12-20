@@ -3,13 +3,14 @@ import { prisma } from "../../lib/prisma";
 import { AppError } from "../../helpers/AppError";
 import { generateSlug } from "../../helpers/generateSlug";
 import type { Prisma } from "../../generated/prisma/client";
-import { ProductStatus, UserRole } from "../../generated/prisma/enums";
+import { OrderStatus, ProductStatus, UserRole } from "../../generated/prisma/enums";
 import { deleteFile, getFileUrl, getThumbnailUrl, uploadFile } from "../../lib/storage";
 import { getPagination, paginationMeta } from "../../shared/pagination";
 import { buildRangeFilter, buildSearchFilter } from "../../shared/filters";
 import { inStockWhere, outOfStockWhere } from "../../helpers/stock";
 import { getSetting } from "../setting/setting.service";
 import type { ProductFiles } from "./product.interface";
+import { BOUGHT_TOGETHER_LIMIT } from "./product.validation";
 import type {
     AdminProductSortOption,
     BulkUpdateProductsPayload,
@@ -62,6 +63,46 @@ const productSelect = {
     createdAt: true,
     updatedAt: true,
 } satisfies Prisma.ProductSelect;
+
+const productEditorSelect = {
+    ...productSelect,
+    boughtTogetherAuto: true,
+    boughtTogether: {
+        orderBy: { position: "asc" },
+        select: {
+            related: {
+                select: {
+                    id: true,
+                    name: true,
+                    sku: true,
+                    image: true,
+                    price: true,
+                    discountPrice: true,
+                    stock: true,
+                    manageStock: true,
+                    stockStatus: true,
+                    status: true,
+                },
+            },
+        },
+    },
+} satisfies Prisma.ProductSelect;
+
+const BOUGHT_TOGETHER_ORDER_SCAN = 20;
+
+const ensureBoughtTogether = async (ids: string[], productId?: string) => {
+    if (productId && ids.includes(productId)) {
+        throw new AppError("A product can’t be bought together with itself", 400);
+    }
+
+    const found = await prisma.product.count({ where: { id: { in: ids }, deletedAt: null } });
+
+    if (found !== ids.length) {
+        throw new AppError("One or more frequently bought together products were not found", 404);
+    }
+};
+
+const boughtTogetherRows = (ids: string[]) => ids.map((relatedId, position) => ({ relatedId, position }));
 
 export const productListSelect = {
     id: true,
@@ -288,7 +329,7 @@ export const productService = {
     getProductById: async (productId: string, role: UserRole) => {
         const product = await prisma.product.findFirst({
             where: { id: productId, deletedAt: null },
-            select: { ...productSelect, costPrice: canSeeCostPrice(role) },
+            select: { ...productEditorSelect, costPrice: canSeeCostPrice(role) },
         });
 
         if (!product) {
@@ -296,6 +337,46 @@ export const productService = {
         }
 
         return product;
+    },
+
+    getBoughtTogether: async (productId: string) => {
+        const product = await prisma.product.findFirst({
+            where: { id: productId, status: ProductStatus.ACTIVE, deletedAt: null },
+            select: { boughtTogetherAuto: true, boughtTogether: { orderBy: { position: "asc" }, select: { relatedId: true } } },
+        });
+
+        if (!product) {
+            throw new AppError("Product not found", 404);
+        }
+
+        const picked = product.boughtTogether.map((item) => item.relatedId);
+        const ordered =
+            product.boughtTogetherAuto && picked.length < BOUGHT_TOGETHER_LIMIT
+                ? await prisma.orderItem.groupBy({
+                      by: ["productId"],
+                      where: {
+                          productId: { notIn: [productId, ...picked] },
+                          order: {
+                              status: { notIn: [OrderStatus.CANCELLED, OrderStatus.RETURNED] },
+                              items: { some: { productId } },
+                          },
+                      },
+                      _count: { productId: true },
+                      orderBy: { _count: { productId: "desc" } },
+                      take: BOUGHT_TOGETHER_ORDER_SCAN,
+                  })
+                : [];
+        const candidates = [...picked, ...ordered.map((item) => item.productId).filter((id): id is string => Boolean(id))];
+
+        if (!candidates.length) return [];
+
+        const products = await prisma.product.findMany({
+            where: { AND: [{ id: { in: candidates }, status: ProductStatus.ACTIVE, deletedAt: null }, inStockWhere] },
+            select: productListSelect,
+        });
+        const byId = new Map(products.map(({ imageKey, ...item }) => [item.id, { ...item, thumbnail: getThumbnailUrl(imageKey) }]));
+
+        return candidates.flatMap((id) => byId.get(id) ?? []).slice(0, BOUGHT_TOGETHER_LIMIT);
     },
 
     getProductBySlug: async (slug: string) => {
@@ -343,6 +424,10 @@ export const productService = {
             if (!brand) {
                 throw new AppError("Brand not found", 404);
             }
+        }
+
+        if (payload.boughtTogetherIds?.length) {
+            await ensureBoughtTogether(payload.boughtTogetherIds);
         }
 
         if (payload.tagIds?.length) {
@@ -399,7 +484,7 @@ export const productService = {
                 savedFiles.push(result.key);
             }
 
-            const { tagIds, ...productData } = payload;
+            const { tagIds, boughtTogetherIds, ...productData } = payload;
 
             return await prisma.product.create({
                 data: {
@@ -414,6 +499,7 @@ export const productService = {
                     tags: {
                         connect: (tagIds ?? []).map((id) => ({ id })),
                     },
+                    boughtTogether: { create: boughtTogetherRows(boughtTogetherIds ?? []) },
                     imageGallery: {
                         create: galleryKeys.map((key, index) => ({
                             url: getFileUrl(key) as string,
@@ -423,7 +509,7 @@ export const productService = {
                         })),
                     },
                 },
-                select: { ...productSelect, costPrice: canSeeCostPrice(role) },
+                select: { ...productEditorSelect, costPrice: canSeeCostPrice(role) },
             });
         } catch (error) {
             for (const key of savedFiles) {
@@ -511,6 +597,10 @@ export const productService = {
             }
         }
 
+        if (payload.boughtTogetherIds?.length) {
+            await ensureBoughtTogether(payload.boughtTogetherIds, productId);
+        }
+
         if (payload.tagIds?.length) {
             const tagCount = await prisma.tag.count({ where: { id: { in: payload.tagIds } } });
 
@@ -589,7 +679,7 @@ export const productService = {
                 });
             }
 
-            const { tagIds, removeGalleryImageIds, galleryOrder, galleryAlts, sku, ...productData } = payload;
+            const { tagIds, boughtTogetherIds, removeGalleryImageIds, galleryOrder, galleryAlts, sku, ...productData } = payload;
 
             const keptGalleryIds = product.imageGallery
                 .map((image) => image.id)
@@ -628,10 +718,14 @@ export const productService = {
                 data.tags = { set: tagIds.map((id) => ({ id })) };
             }
 
+            if (boughtTogetherIds !== undefined) {
+                data.boughtTogether = { deleteMany: {}, create: boughtTogetherRows(boughtTogetherIds) };
+            }
+
             const updatedProduct = await prisma.product.update({
                 where: { id: productId },
                 data,
-                select: { ...productSelect, costPrice: canSeeCostPrice(role) },
+                select: { ...productEditorSelect, costPrice: canSeeCostPrice(role) },
             });
 
             const oldKeys = [product.imageKey, product.metaImageKey, ...galleryToRemove.map((image) => image.key)];

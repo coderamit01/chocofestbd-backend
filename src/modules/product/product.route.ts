@@ -27,6 +27,8 @@ router.patch("/bulk/trash", Authentication(UserRole.SUPER_ADMIN, UserRole.ADMIN)
 
 router.get("/trash", Authentication(UserRole.SUPER_ADMIN, UserRole.ADMIN), productController.getTrashedProducts);
 
+router.get("/:productId/bought-together", productController.getBoughtTogether);
+
 router.get("/:slug", productController.getProductBySlug);
 
 router.get("/admin/:productId", Authentication(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.MANAGER), productController.getProductById);

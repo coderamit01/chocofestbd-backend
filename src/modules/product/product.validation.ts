@@ -38,6 +38,8 @@ const idList = (max: number, tooManyMessage: string) =>
         z.array(z.string()).max(max, { error: tooManyMessage }),
     );
 
+export const BOUGHT_TOGETHER_LIMIT = 3;
+
 const productFields = {
     slug: z
         .string({ error: "Slug must be a string" })
@@ -98,6 +100,8 @@ const productFields = {
         .transform((value) => value || null)
         .exactOptional(),
     tagIds: idList(20, "A product can have at most 20 tags").exactOptional(),
+    boughtTogetherIds: idList(BOUGHT_TOGETHER_LIMIT, `Pick at most ${BOUGHT_TOGETHER_LIMIT} products`).exactOptional(),
+    boughtTogetherAuto: z.stringbool({ error: "boughtTogetherAuto must be true or false" }).exactOptional(),
     metaTitle: optionalText("Meta title", 150),
     metaDescription: optionalText("Meta description", 300),
 };
