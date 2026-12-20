@@ -16,6 +16,16 @@ const envSchema = z.object({
     ADMIN_PHONE: z.string().trim().min(1),
     STORAGE_LOCAL_DIR: z.string().trim().min(1).default("./uploads"),
     STORAGE_PUBLIC_URL: z.url().transform((url) => url.replace(/\/+$/, "")),
+    GOOGLE_CLIENT_ID: z
+        .string()
+        .trim()
+        .transform((value) => value || undefined)
+        .optional(),
+    GOOGLE_CLIENT_SECRET: z
+        .string()
+        .trim()
+        .transform((value) => value || undefined)
+        .optional(),
     TELEGRAM_BOT_TOKEN: z
         .string()
         .trim()

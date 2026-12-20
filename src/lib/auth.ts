@@ -7,6 +7,10 @@ import { envVars } from "../config/env";
 
 const isProduction = envVars.NODE_ENV === "production";
 const cookieDomain = new URL(envVars.APP_URL).hostname.replace(/^www\./, "");
+const googleClient =
+  envVars.GOOGLE_CLIENT_ID && envVars.GOOGLE_CLIENT_SECRET
+    ? { clientId: envVars.GOOGLE_CLIENT_ID, clientSecret: envVars.GOOGLE_CLIENT_SECRET }
+    : null;
 
 export const auth = betterAuth({
   baseURL: envVars.BETTER_AUTH_URL,
@@ -22,6 +26,10 @@ export const auth = betterAuth({
     provider: "postgresql",
   }),
   emailAndPassword: { enabled: true },
+  socialProviders: googleClient ? { google: { ...googleClient, prompt: "select_account" } } : {},
+  account: {
+    accountLinking: { enabled: true, trustedProviders: ["google"] },
+  },
   user: {
     additionalFields: {
       role: {
@@ -45,6 +53,17 @@ export const auth = betterAuth({
     },
   },
   databaseHooks: {
+    account: {
+      create: {
+        before: async (account) => {
+          if (account.providerId === "credential") return;
+          const user = await prisma.user.findUnique({ where: { id: account.userId }, select: { role: true } });
+          if (user && user.role !== UserRole.CUSTOMER) {
+            throw new APIError("FORBIDDEN", { message: "Staff accounts sign in on the admin login page." });
+          }
+        },
+      },
+    },
     session: {
       create: {
         before: async (session) => {
