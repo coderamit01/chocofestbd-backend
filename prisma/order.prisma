@@ -7,10 +7,10 @@ model Order {
   recipientName        String
   recipientPhone       String
   recipientEmail       String?
-  address              String
+  address              String               @db.VarChar(500)
   district             String
   area                 String
-  customerNote         String?
+  customerNote         String?              @db.Text
   subtotal             Decimal              @db.Decimal(12, 2)
   discountAmount       Decimal              @default(0) @db.Decimal(12, 2)
   deliveryCharge       Decimal              @default(0) @db.Decimal(12, 2)
@@ -26,8 +26,8 @@ model Order {
   paymentTransactionId String?
   paymentVerifiedAt    DateTime?
   paymentVerifiedById  String?
-  adminNote            String?
-  cancelReason         String?
+  adminNote            String?              @db.Text
+  cancelReason         String?              @db.Text
   confirmedAt          DateTime?
   deliveredAt          DateTime?
   cancelledAt          DateTime?
@@ -35,7 +35,7 @@ model Order {
   courier              Courier?
   courierConsignmentId String?
   courierTrackingCode  String?
-  courierStatus        String?
+  courierStatus        String?              @db.VarChar(255)
   courierCodAmount     Decimal?             @db.Decimal(12, 2)
   courierFee           Decimal?             @db.Decimal(12, 2)
   courierSentAt        DateTime?
@@ -63,9 +63,9 @@ model OrderItem {
   order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId      String?
   product        Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  productName    String
-  productSku     String
-  productImage   String?
+  productName    String   @db.VarChar(255)
+  productSku     String   @db.VarChar(255)
+  productImage   String?  @db.VarChar(500)
   unitPrice      Decimal  @db.Decimal(12, 2)
   quantity       Int
   lineTotal      Decimal  @db.Decimal(12, 2)
@@ -82,7 +82,7 @@ model OrderStatusHistory {
   orderId     String
   order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
   status      OrderStatus
-  note        String?
+  note        String?     @db.Text
   changedById String?
   changedBy   User?       @relation(fields: [changedById], references: [id], onDelete: SetNull)
   createdAt   DateTime    @default(now())
@@ -99,8 +99,8 @@ model CourierEvent {
   orderId   String
   order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   courier   Courier
-  status    String
-  message   String?
+  status    String   @db.VarChar(255)
+  message   String?  @db.Text
   payload   Json?
   createdAt DateTime @default(now())
 

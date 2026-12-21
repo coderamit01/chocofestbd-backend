@@ -304,7 +304,7 @@ export const couponService = {
             ...(discountType && { discountType }),
             ...(couponScope && { scope: couponScope }),
             ...(status && couponStatusWhere(status, new Date())),
-            ...(searchTerm && { code: { contains: searchTerm, mode: "insensitive" } }),
+            ...(searchTerm && { code: { contains: searchTerm } }),
         };
 
         const [coupons, total] = await prisma.$transaction([
@@ -496,9 +496,9 @@ export const couponService = {
             couponId,
             ...(searchTerm && {
                 OR: [
-                    { orderNumber: { contains: searchTerm, mode: "insensitive" } },
-                    { recipientName: { contains: searchTerm, mode: "insensitive" } },
-                    { user: { name: { contains: searchTerm, mode: "insensitive" } } },
+                    { orderNumber: { contains: searchTerm } },
+                    { recipientName: { contains: searchTerm } },
+                    { user: { name: { contains: searchTerm } } },
                 ],
             }),
         };

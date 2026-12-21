@@ -6,8 +6,8 @@ import {
     DEFAULT_RANGE_DAYS,
     EXCLUDED_REVENUE_STATUSES,
     OVERVIEW_LIST_LIMIT,
-    STORE_TIMEZONE,
     STORE_UTC_OFFSET_MS,
+    type GroupBy,
 } from "./dashboard.constant";
 import type { DateRangeQuery, SalesChartQuery } from "./dashboard.validation";
 
@@ -54,7 +54,7 @@ const percentChange = (current: number, previous: number) =>
 const getPeriodStats = async (range: ResolvedRange) => {
     const createdAt = { gte: range.start, lt: range.end };
 
-    const excluded = Prisma.join(EXCLUDED_REVENUE_STATUSES.map((status) => Prisma.sql`${status}::"OrderStatus"`));
+    const excluded = Prisma.join(EXCLUDED_REVENUE_STATUSES);
 
     const [byStatus, newCustomers, [profitRow]] = await Promise.all([
         prisma.order.groupBy({
@@ -64,15 +64,15 @@ const getPeriodStats = async (range: ResolvedRange) => {
             _sum: { total: true, discountAmount: true },
         }),
         prisma.user.count({ where: { role: UserRole.CUSTOMER, createdAt } }),
-        prisma.$queryRaw<{ profit: number }[]>`
-            SELECT COALESCE(SUM(oi."lineTotal" - oi."discountAmount" - oi.quantity * p."costPrice"), 0)::float8 AS "profit"
+        prisma.$queryRaw<{ profit: Prisma.Decimal }[]>`
+            SELECT COALESCE(SUM(oi.lineTotal - oi.discountAmount - oi.quantity * p.costPrice), 0) AS profit
             FROM order_items oi
-            JOIN orders o ON o.id = oi."orderId"
-            JOIN products p ON p.id = oi."productId"
-            WHERE o."createdAt" >= ${range.start}
-                AND o."createdAt" < ${range.end}
+            JOIN orders o ON o.id = oi.orderId
+            JOIN products p ON p.id = oi.productId
+            WHERE o.createdAt >= ${range.start}
+                AND o.createdAt < ${range.end}
                 AND o.status NOT IN (${excluded})
-                AND p."costPrice" IS NOT NULL
+                AND p.costPrice IS NOT NULL
         `,
     ]);
 
@@ -101,7 +101,7 @@ const getPeriodStats = async (range: ResolvedRange) => {
 
     return {
         revenue: round(revenue),
-        netProfit: round(profitRow?.profit ?? 0),
+        netProfit: round(toNumber(profitRow?.profit)),
         orders,
         averageOrderValue: validOrders ? round(validTotal / validOrders) : 0,
         newCustomers,
@@ -135,48 +135,73 @@ const getSummary = async (query: DateRangeQuery) => {
     };
 };
 
-type SalesChartRow = { date: string; orders: number; validOrders: number; revenue: number };
+type SalesChartRow = { bucket: string; orders: bigint; validOrders: Prisma.Decimal; revenue: Prisma.Decimal };
+
+const LOCAL_CREATED_AT = Prisma.raw(`DATE_ADD(createdAt, INTERVAL ${STORE_UTC_OFFSET_MS / 60_000} MINUTE)`);
+
+const BUCKET_SQL: Record<GroupBy, Prisma.Sql> = {
+    hour: Prisma.sql`DATE_FORMAT(${LOCAL_CREATED_AT}, '%Y-%m-%dT%H:00')`,
+    day: Prisma.sql`DATE_FORMAT(${LOCAL_CREATED_AT}, '%Y-%m-%d')`,
+    week: Prisma.sql`DATE_FORMAT(DATE_SUB(${LOCAL_CREATED_AT}, INTERVAL WEEKDAY(${LOCAL_CREATED_AT}) DAY), '%Y-%m-%d')`,
+    month: Prisma.sql`DATE_FORMAT(${LOCAL_CREATED_AT}, '%Y-%m-01')`,
+};
+
+const listBuckets = (from: string, to: string, unit: GroupBy) => {
+    const buckets: string[] = [];
+    const cursor = new Date(`${from}T00:00:00Z`);
+    const end = new Date(`${to}T23:00:00Z`);
+
+    if (unit === "week") cursor.setUTCDate(cursor.getUTCDate() - ((cursor.getUTCDay() + 6) % 7));
+    if (unit === "month") cursor.setUTCDate(1);
+
+    while (cursor <= end) {
+        const iso = cursor.toISOString();
+        buckets.push(unit === "hour" ? iso.slice(0, 16) : iso.slice(0, 10));
+
+        if (unit === "hour") cursor.setUTCHours(cursor.getUTCHours() + 1);
+        else if (unit === "month") cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+        else cursor.setUTCDate(cursor.getUTCDate() + (unit === "week" ? 7 : 1));
+    }
+
+    return buckets;
+};
 
 const getSalesChart = async (query: SalesChartQuery) => {
     const range = resolveRange(query);
     const unit = query.groupBy;
-    const step = `1 ${unit}`;
-    const excluded = Prisma.join(EXCLUDED_REVENUE_STATUSES.map((status) => Prisma.sql`${status}::"OrderStatus"`));
-
-    // Timestamps are passed as plain UTC strings to avoid driver timezone conversion
-    const startUtc = range.start.toISOString().replace("T", " ").replace("Z", "");
-    const endUtc = range.end.toISOString().replace("T", " ").replace("Z", "");
-    const seriesEnd = unit === "hour" ? `${range.to} 23:00:00` : range.to;
-    const labelFormat = unit === "hour" ? 'YYYY-MM-DD"T"HH24:00' : "YYYY-MM-DD";
+    const excluded = Prisma.join(EXCLUDED_REVENUE_STATUSES);
 
     const rows = await prisma.$queryRaw<SalesChartRow[]>`
         SELECT
-            to_char(b.bucket, ${labelFormat}) AS "date",
-            COUNT(o.id)::int AS "orders",
-            (COUNT(o.id) FILTER (WHERE o.status NOT IN (${excluded})))::int AS "validOrders",
-            COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN (${excluded})), 0)::float8 AS "revenue"
-        FROM generate_series(
-            date_trunc(${unit}, ${range.from}::timestamp),
-            date_trunc(${unit}, ${seriesEnd}::timestamp),
-            ${step}::interval
-        ) AS b(bucket)
-        LEFT JOIN orders o
-            ON o."createdAt" >= ${startUtc}::timestamp
-            AND o."createdAt" < ${endUtc}::timestamp
-            AND date_trunc(${unit}, (o."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${STORE_TIMEZONE}) = b.bucket
-        GROUP BY b.bucket
-        ORDER BY b.bucket
+            o.bucket,
+            COUNT(*) AS orders,
+            SUM(CASE WHEN o.status NOT IN (${excluded}) THEN 1 ELSE 0 END) AS validOrders,
+            SUM(CASE WHEN o.status NOT IN (${excluded}) THEN o.total ELSE 0 END) AS revenue
+        FROM (
+            SELECT ${BUCKET_SQL[unit]} AS bucket, status, total
+            FROM orders
+            WHERE createdAt >= ${range.start} AND createdAt < ${range.end}
+        ) AS o
+        GROUP BY o.bucket
     `;
+
+    const byBucket = new Map(rows.map((row) => [row.bucket, row]));
 
     return {
         range: { from: range.from, to: range.to },
         groupBy: unit,
-        points: rows.map((row) => ({
-            date: row.date,
-            orders: row.orders,
-            revenue: round(row.revenue),
-            averageOrderValue: row.validOrders ? round(row.revenue / row.validOrders) : 0,
-        })),
+        points: listBuckets(range.from, range.to, unit).map((date) => {
+            const row = byBucket.get(date);
+            const revenue = toNumber(row?.revenue);
+            const validOrders = toNumber(row?.validOrders);
+
+            return {
+                date,
+                orders: Number(row?.orders ?? 0),
+                revenue: round(revenue),
+                averageOrderValue: validOrders ? round(revenue / validOrders) : 0,
+            };
+        }),
     };
 };
 

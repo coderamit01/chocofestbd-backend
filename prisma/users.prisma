@@ -1,12 +1,12 @@
 model User {
   id                 String                  @id
   name               String
-  email              String                  @unique
+  email              String                  @unique @db.VarChar(255)
   phone              String?                 @unique
   phoneVerified      Boolean                 @default(false)
   emailVerified      Boolean                 @default(false)
-  image              String?
-  imageKey           String?
+  image              String?                 @db.Text
+  imageKey           String?                 @db.VarChar(255)
   role               UserRole                @default(CUSTOMER)
   isBanned           Boolean                 @default(false)
   points             Int                     @default(0)
@@ -33,7 +33,7 @@ model Session {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   ipAddress String?
-  userAgent String?
+  userAgent String?  @db.Text
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -44,17 +44,17 @@ model Session {
 
 model Account {
   id                    String    @id
-  accountId             String
+  accountId             String    @db.VarChar(255)
   providerId            String
   userId                String
   user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accessToken           String?
-  refreshToken          String?
-  idToken               String?
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
   accessTokenExpiresAt  DateTime?
   refreshTokenExpiresAt DateTime?
-  scope                 String?
-  password              String?
+  scope                 String?   @db.Text
+  password              String?   @db.Text
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -64,8 +64,8 @@ model Account {
 
 model Verification {
   id         String   @id
-  identifier String
-  value      String
+  identifier String   @db.VarChar(255)
+  value      String   @db.Text
   expiresAt  DateTime
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt

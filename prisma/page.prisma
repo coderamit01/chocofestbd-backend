@@ -1,11 +1,11 @@
 model Page {
   id              String   @id @default(uuid(7))
-  title           String
-  slug            String   @unique
-  content         String   @default("") @db.Text
-  metaDescription String   @default("")
-  thumbnail       String?
-  thumbnailKey    String?
+  title           String   @db.VarChar(255)
+  slug            String   @unique @db.VarChar(255)
+  content         String   @default("") @db.MediumText
+  metaDescription String   @default("") @db.VarChar(500)
+  thumbnail       String?  @db.VarChar(500)
+  thumbnailKey    String?  @db.VarChar(255)
   isPublished     Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt

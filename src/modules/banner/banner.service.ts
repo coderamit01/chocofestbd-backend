@@ -46,7 +46,7 @@ const ensureBannerCategoryExists = async (categoryId: string) => {
 export const bannerService = {
     createBannerCategory: async (payload: BannerCategoryPayload) => {
         const nameTaken = await prisma.bannerCategory.findFirst({
-            where: { name: { equals: payload.name, mode: "insensitive" } },
+            where: { name: { equals: payload.name } },
             select: { id: true },
         });
 
@@ -92,7 +92,7 @@ export const bannerService = {
 
         const nameTaken = await prisma.bannerCategory.findFirst({
             where: {
-                name: { equals: payload.name, mode: "insensitive" },
+                name: { equals: payload.name },
                 NOT: { id: categoryId },
             },
             select: { id: true },
@@ -152,7 +152,7 @@ export const bannerService = {
         const where: Prisma.BannerWhereInput = {
             ...(categoryId && { categoryId }),
             ...(isActive !== undefined && { isActive }),
-            ...(searchTerm && { title: { contains: searchTerm, mode: "insensitive" } }),
+            ...(searchTerm && { title: { contains: searchTerm } }),
         };
 
         const [banners, total] = await prisma.$transaction([
@@ -255,7 +255,7 @@ export const bannerService = {
         return prisma.banner.findMany({
             where: {
                 isActive: true,
-                ...(query.category && { category: { name: { equals: query.category, mode: "insensitive" } } }),
+                ...(query.category && { category: { name: { equals: query.category } } }),
             },
             select: {
                 id: true,

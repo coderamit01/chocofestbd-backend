@@ -8,8 +8,8 @@ model ProductReview {
 
   rating             Int
   comment            String?      @db.Text
-  image              String?
-  imageKey           String?
+  image              String?      @db.VarChar(500)
+  imageKey           String?      @db.VarChar(255)
   isVerifiedPurchase Boolean      @default(false)
   status             ReviewStatus @default(PENDING)
   createdAt          DateTime     @default(now())

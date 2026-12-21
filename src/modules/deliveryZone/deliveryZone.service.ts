@@ -86,7 +86,7 @@ const withDetails = async (zones: ZoneRow[]) => {
 const ensureNameAvailable = async (name: string, excludeId?: string) => {
     const existing = await prisma.deliveryZone.findFirst({
         where: {
-            name: { equals: name, mode: "insensitive" },
+            name: { equals: name },
             ...(excludeId && { NOT: { id: excludeId } }),
         },
         select: { id: true },
@@ -136,7 +136,7 @@ export const deliveryZoneService = {
 
         const where: Prisma.DeliveryZoneWhereInput = {
             ...(isActive !== undefined && { isActive }),
-            ...(searchTerm && { name: { contains: searchTerm, mode: "insensitive" } }),
+            ...(searchTerm && { name: { contains: searchTerm } }),
         };
 
         const [zones, total] = await prisma.$transaction([
@@ -167,7 +167,7 @@ export const deliveryZoneService = {
                 ],
             },
             select: { code: true, minOrderAmount: true, usageLimit: true, usedCount: true },
-            orderBy: [{ minOrderAmount: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
+            orderBy: [{ minOrderAmount: "asc" }, { createdAt: "asc" }],
         });
 
         if (!coupon || (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit)) return null;

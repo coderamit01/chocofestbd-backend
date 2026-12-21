@@ -251,13 +251,15 @@ const BD_OFFSET_MS = 6 * 60 * 60 * 1000;
 const buildInvoiceNumber = (invoicePrefix: string, orderNumber: string) =>
     `${invoicePrefix}-${orderNumber.slice(orderNumber.indexOf("-") + 1)}`;
 
+const ORDER_NUMBER_COUNTER = "order_number";
+
 const generateOrderNumber = async () => {
     const { orderPrefix } = await getSetting("numbering");
-    const [row] = await prisma.$queryRaw<{ next: bigint }[]>`SELECT nextval('order_number_seq') AS next`;
+    const { value } = await prisma.$transaction((tx) =>
+        tx.counter.update({ where: { name: ORDER_NUMBER_COUNTER }, data: { value: { increment: 1 } }, select: { value: true } }),
+    );
 
-    if (!row) throw new AppError("Could not create an order number. Please try again", 500);
-
-    return `${orderPrefix}-${row.next}`;
+    return `${orderPrefix}-${value}`;
 };
 
 const findOrCreateGuestCustomer = async (tx: Tx, name: string, phone: string, email: string | undefined) => {
@@ -377,9 +379,9 @@ const notifyStockLevels = async (lines: PricedLine[]) => {
 
 const useCoupon = async (tx: Tx, couponId: string) => {
     const updated = await tx.$executeRaw`
-        UPDATE "coupons"
-        SET "usedCount" = "usedCount" + 1, "updatedAt" = NOW()
-        WHERE "id" = ${couponId} AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")
+        UPDATE coupons
+        SET usedCount = usedCount + 1, updatedAt = UTC_TIMESTAMP(3)
+        WHERE id = ${couponId} AND (usageLimit IS NULL OR usedCount < usageLimit)
     `;
 
     if (updated === 0) {
@@ -714,12 +716,12 @@ const orderSearchFilter = (searchTerm: string): Prisma.OrderWhereInput => {
 
     return {
         OR: [
-            { orderNumber: { contains: searchTerm, mode: "insensitive" } },
-            { invoiceNumber: { contains: searchTerm, mode: "insensitive" } },
+            { orderNumber: { contains: searchTerm } },
+            { invoiceNumber: { contains: searchTerm } },
             { recipientPhone: { contains: phoneTerm } },
-            { recipientName: { contains: searchTerm, mode: "insensitive" } },
-            { recipientEmail: { contains: searchTerm, mode: "insensitive" } },
-            { paymentTransactionId: { contains: searchTerm, mode: "insensitive" } },
+            { recipientName: { contains: searchTerm } },
+            { recipientEmail: { contains: searchTerm } },
+            { paymentTransactionId: { contains: searchTerm } },
             { paymentSender: { contains: phoneTerm } },
         ],
     };
@@ -732,8 +734,8 @@ const buildOrderWhere = (filters: OrderFilters): Prisma.OrderWhereInput => {
         ...(filters.status && { status: filters.status }),
         ...(filters.paymentStatus && { paymentStatus: filters.paymentStatus }),
         ...(filters.paymentMethod && { paymentMethod: filters.paymentMethod }),
-        ...(filters.deliveryZone && { deliveryZoneName: { equals: filters.deliveryZone, mode: "insensitive" } }),
-        ...(filters.district && { district: { equals: filters.district, mode: "insensitive" } }),
+        ...(filters.deliveryZone && { deliveryZoneName: { equals: filters.deliveryZone } }),
+        ...(filters.district && { district: { equals: filters.district } }),
         ...(filters.coupon === "yes" && { couponCode: { not: null } }),
         ...(filters.coupon === "no" && { couponCode: null }),
         ...(createdAt && { createdAt }),
@@ -859,20 +861,20 @@ const releaseStock = async (tx: Tx, orderId: string, restock: boolean) => {
 
     for (const item of items) {
         await tx.$executeRaw`
-            UPDATE "products"
-            SET "soldCount" = GREATEST("soldCount" - ${item.quantity}, 0),
-                "stock" = CASE WHEN "manageStock" AND ${restock} THEN "stock" + ${item.quantity} ELSE "stock" END,
-                "updatedAt" = NOW()
-            WHERE "id" = ${item.productId}
+            UPDATE products
+            SET soldCount = GREATEST(soldCount - ${item.quantity}, 0),
+                stock = CASE WHEN manageStock AND ${restock} THEN stock + ${item.quantity} ELSE stock END,
+                updatedAt = UTC_TIMESTAMP(3)
+            WHERE id = ${item.productId}
         `;
     }
 };
 
 const releaseCoupon = async (tx: Tx, couponId: string) => {
     await tx.$executeRaw`
-        UPDATE "coupons"
-        SET "usedCount" = GREATEST("usedCount" - 1, 0), "updatedAt" = NOW()
-        WHERE "id" = ${couponId}
+        UPDATE coupons
+        SET usedCount = GREATEST(usedCount - 1, 0), updatedAt = UTC_TIMESTAMP(3)
+        WHERE id = ${couponId}
     `;
 };
 
@@ -1623,7 +1625,7 @@ export const orderService = {
                 deletedAt: null,
                 isBanned: false,
                 OR: [
-                    { name: { contains: searchTerm, mode: "insensitive" } },
+                    { name: { contains: searchTerm } },
                     ...(/^\d{3,}$/.test(digits) ? [{ phone: { contains: digits } }] : []),
                 ],
             },

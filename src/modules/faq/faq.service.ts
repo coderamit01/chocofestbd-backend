@@ -41,8 +41,8 @@ export const faqService = {
             ...(isActive !== undefined && { isActive }),
             ...(searchTerm && {
                 OR: [
-                    { question: { contains: searchTerm, mode: "insensitive" } },
-                    { answer: { contains: searchTerm, mode: "insensitive" } },
+                    { question: { contains: searchTerm } },
+                    { answer: { contains: searchTerm } },
                 ],
             }),
         };

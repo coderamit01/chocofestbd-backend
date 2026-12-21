@@ -81,8 +81,8 @@ export const pageService = {
         const where: Prisma.PageWhereInput = searchTerm
             ? {
                   OR: [
-                      { title: { contains: searchTerm, mode: "insensitive" } },
-                      { slug: { contains: searchTerm, mode: "insensitive" } },
+                      { title: { contains: searchTerm } },
+                      { slug: { contains: searchTerm } },
                   ],
               }
             : {};

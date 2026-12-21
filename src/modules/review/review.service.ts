@@ -264,9 +264,9 @@ export const reviewService = {
             ...(query.verified !== undefined && { isVerifiedPurchase: query.verified }),
             ...(query.searchTerm && {
                 OR: [
-                    { comment: { contains: query.searchTerm, mode: "insensitive" } },
-                    { product: { name: { contains: query.searchTerm, mode: "insensitive" } } },
-                    { user: { name: { contains: query.searchTerm, mode: "insensitive" } } },
+                    { comment: { contains: query.searchTerm } },
+                    { product: { name: { contains: query.searchTerm } } },
+                    { user: { name: { contains: query.searchTerm } } },
                 ],
             }),
         };

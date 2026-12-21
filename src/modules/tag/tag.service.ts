@@ -60,7 +60,7 @@ export const tagService = {
         const { searchTerm } = query;
 
         const where: Prisma.TagWhereInput = {
-            ...(searchTerm && { name: { contains: searchTerm, mode: "insensitive" } }),
+            ...(searchTerm && { name: { contains: searchTerm } }),
         };
 
         const [tags, total] = await prisma.$transaction([

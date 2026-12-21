@@ -98,8 +98,8 @@ const customerWhere = (query: GetCustomersQuery): Prisma.UserWhereInput => {
         ...(joinedWithinDays && { createdAt: { gte: new Date(Date.now() - joinedWithinDays * DAY_MS) } }),
         ...(searchTerm && {
             OR: [
-                { name: { contains: searchTerm, mode: "insensitive" } },
-                { email: { contains: searchTerm, mode: "insensitive" } },
+                { name: { contains: searchTerm } },
+                { email: { contains: searchTerm } },
                 ...(phoneTerm ? [{ phone: { contains: phoneTerm } }] : []),
             ],
         }),
@@ -189,8 +189,8 @@ export const userService = {
             ...filter,
             ...(searchTerm && {
                 OR: [
-                    { name: { contains: searchTerm, mode: "insensitive" } },
-                    { email: { contains: searchTerm, mode: "insensitive" } },
+                    { name: { contains: searchTerm } },
+                    { email: { contains: searchTerm } },
                     { phone: { contains: searchTerm } },
                 ],
             }),

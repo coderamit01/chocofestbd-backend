@@ -26,8 +26,7 @@
   },
   "homepage": "https://github.com/coderamit01/chocofestbd#readme",
   "dependencies": {
-    "@neondatabase/serverless": "^1.2.2",
-    "@prisma/adapter-neon": "^7.10.1",
+    "@prisma/adapter-mariadb": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
@@ -44,18 +43,18 @@
     "jsdom": "^31.0.0",
     "multer": "^2.5.0",
     "sharp": "^0.35.5",
-    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@types/express": "^5.0.6",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.6",
-    "@types/pg": "^8.23.1",
-    "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
+    "mariadb": "3.5.4",
     "prisma": "^7.10.1",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "ws": "^8.23.4"
   }
 }

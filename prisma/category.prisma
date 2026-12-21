@@ -1,19 +1,19 @@
 model Category {
   id              String           @id @default(uuid(7))
   name            String
-  slug            String           @unique
-  description     String?
-  image           String?
-  imageKey        String?
+  slug            String           @unique @db.VarChar(255)
+  description     String?          @db.Text
+  image           String?          @db.VarChar(500)
+  imageKey        String?          @db.VarChar(255)
   parentId        String?
   parent          Category?        @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
   children        Category[]       @relation("CategoryTree")
   sortOrder       Int              @default(0)
   isActive        Boolean          @default(true)
-  metaTitle       String?
-  metaDescription String?
-  metaImage       String?
-  metaImageKey    String?
+  metaTitle       String?          @db.VarChar(255)
+  metaDescription String?          @db.VarChar(500)
+  metaImage       String?          @db.VarChar(500)
+  metaImageKey    String?          @db.VarChar(255)
   products        Product[]
   coupons         CouponCategory[]
   deletedAt       DateTime?

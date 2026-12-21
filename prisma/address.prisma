@@ -2,7 +2,7 @@ model DeliveryZone {
   id            String    @id @default(uuid(7))
   name          String    @unique
   charge        Decimal   @db.Decimal(12, 2)
-  estimatedDays String?
+  estimatedDays String?   @db.VarChar(300)
   sortOrder     Int       @default(0)
   isActive      Boolean   @default(true)
   addresses     Address[]
@@ -20,7 +20,7 @@ model Address {
   label          String?
   recipientName  String
   recipientPhone String
-  address        String
+  address        String       @db.VarChar(500)
   district       String
   area           String
   deliveryZoneId String

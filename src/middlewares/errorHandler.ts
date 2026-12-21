@@ -33,6 +33,7 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
 
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
         const prismaErrors: Record<string, { statusCode: number; message: string }> = {
+            P2000: { statusCode: 400, message: "A value is too long" },
             P2002: { statusCode: 409, message: "A record with this value already exists" },
             P2003: { statusCode: 409, message: "This record is linked to other data" },
             P2025: { statusCode: 404, message: "Record not found" },

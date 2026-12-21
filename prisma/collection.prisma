@@ -1,8 +1,8 @@
 model Collection {
   id          String              @id @default(uuid(7))
   title       String
-  slug        String              @unique
-  description String?
+  slug        String              @unique @db.VarChar(255)
+  description String?             @db.Text
   position    Int                 @default(0)
   isActive    Boolean             @default(true)
   showOnHome  Boolean             @default(true)

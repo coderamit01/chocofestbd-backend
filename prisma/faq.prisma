@@ -1,6 +1,6 @@
 model Faq {
   id        String   @id @default(uuid(7))
-  question  String
+  question  String   @db.VarChar(500)
   answer    String   @db.Text
   topic     String?
   sortOrder Int      @default(0)

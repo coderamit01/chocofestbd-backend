@@ -108,7 +108,7 @@ export const collectionService = {
         const where: Prisma.CollectionWhereInput = {
             ...(isActive !== undefined && { isActive }),
             ...(showOnHome !== undefined && { showOnHome }),
-            ...(searchTerm && { title: { contains: searchTerm, mode: "insensitive" } }),
+            ...(searchTerm && { title: { contains: searchTerm } }),
         };
 
         const [collections, total] = await prisma.$transaction([

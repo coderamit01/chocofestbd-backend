@@ -132,7 +132,7 @@ export const brandService = {
         const where: Prisma.BrandWhereInput = {
             ...scope,
             ...(isActive !== undefined && { isActive }),
-            ...(searchTerm && { name: { contains: searchTerm, mode: "insensitive" } }),
+            ...(searchTerm && { name: { contains: searchTerm } }),
         };
 
         const [brands, total] = await prisma.$transaction([

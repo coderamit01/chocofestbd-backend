@@ -1,16 +1,16 @@
 model Brand {
   id              String    @id @default(uuid(7))
   name            String
-  slug            String    @unique
-  logo            String?
-  logoKey         String?
-  description     String?
+  slug            String    @unique @db.VarChar(255)
+  logo            String?   @db.VarChar(500)
+  logoKey         String?   @db.VarChar(255)
+  description     String?   @db.Text
   country         String?
   isActive        Boolean   @default(true)
-  metaTitle       String?
-  metaDescription String?
-  metaImage       String?
-  metaImageKey    String?
+  metaTitle       String?   @db.VarChar(255)
+  metaDescription String?   @db.VarChar(500)
+  metaImage       String?   @db.VarChar(500)
+  metaImageKey    String?   @db.VarChar(255)
   products        Product[]
   deletedAt       DateTime?
   createdAt       DateTime  @default(now())

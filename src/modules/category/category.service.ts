@@ -154,7 +154,7 @@ export const categoryService = {
             ...scope,
             ...(parentId && { parentId: parentId === "root" ? null : parentId }),
             ...(isActive !== undefined && { isActive }),
-            ...(searchTerm && { name: { contains: searchTerm, mode: "insensitive" } }),
+            ...(searchTerm && { name: { contains: searchTerm } }),
         };
 
         const [categories, total] = await prisma.$transaction([

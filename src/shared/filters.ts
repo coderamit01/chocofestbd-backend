@@ -44,7 +44,7 @@ export const buildSearchFilter = <T>(searchTerm: string | undefined, fields: str
     }
 
     const conditions = fields.map((field) => ({
-        [field]: { contains: searchTerm, mode: "insensitive" },
+        [field]: { contains: searchTerm },
     }));
 
     return { OR: conditions } as T;
