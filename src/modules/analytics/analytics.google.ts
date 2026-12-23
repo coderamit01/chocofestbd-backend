@@ -202,3 +202,35 @@ export const fetchSearchAnalytics = async (key: GoogleKey, siteUrl: string, days
         }),
     };
 };
+
+export const FUNNEL_EVENTS = ["view_item", "add_to_cart", "begin_checkout"] as const;
+
+export const fetchStoreTraffic = async (key: GoogleKey, propertyId: string, current: DateWindow, previous: DateWindow) => {
+    const base = `https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}`;
+    const both = [range(current, "current"), range(previous, "previous")];
+
+    const { reports } = await googleRequest<{ reports?: GaReport[] }>(key, `${base}:batchRunReports`, {
+        requests: [
+            { dateRanges: both, metrics: [{ name: "sessions" }] },
+            {
+                dateRanges: [range(current, "current")],
+                dimensions: [{ name: "eventName" }],
+                metrics: [{ name: "sessions" }],
+                dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: [...FUNNEL_EVENTS] } } },
+            },
+        ],
+    });
+
+    const [totals, events] = reports ?? [];
+    const sessions = byRange(totals?.rows, 0);
+    const eventSessions = new Map((events?.rows ?? []).map((row) => [dim(row), metric(row)]));
+
+    return {
+        sessions: sessions.current[0] ? metric(sessions.current[0]) : 0,
+        previousSessions: sessions.previous[0] ? metric(sessions.previous[0]) : 0,
+        events: Object.fromEntries(FUNNEL_EVENTS.map((name) => [name, eventSessions.get(name) ?? null])) as Record<
+            (typeof FUNNEL_EVENTS)[number],
+            number | null
+        >,
+    };
+};

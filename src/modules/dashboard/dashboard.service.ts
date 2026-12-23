@@ -10,6 +10,7 @@ import {
     type GroupBy,
 } from "./dashboard.constant";
 import type { DateRangeQuery, SalesChartQuery } from "./dashboard.validation";
+import { getCustomers, getDelivery, getInventory, getSources, getTasks, getTraffic } from "./dashboard.insights";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -54,8 +55,6 @@ const percentChange = (current: number, previous: number) =>
 const getPeriodStats = async (range: ResolvedRange) => {
     const createdAt = { gte: range.start, lt: range.end };
 
-    const excluded = Prisma.join(EXCLUDED_REVENUE_STATUSES);
-
     const [byStatus, newCustomers, [profitRow]] = await Promise.all([
         prisma.order.groupBy({
             by: ["status"],
@@ -64,14 +63,14 @@ const getPeriodStats = async (range: ResolvedRange) => {
             _sum: { total: true, discountAmount: true },
         }),
         prisma.user.count({ where: { role: UserRole.CUSTOMER, createdAt } }),
-        prisma.$queryRaw<{ profit: Prisma.Decimal }[]>`
-            SELECT COALESCE(SUM(oi.lineTotal - oi.discountAmount - oi.quantity * p.costPrice), 0) AS profit
+        prisma.$queryRaw<{ sales: Prisma.Decimal | null; cost: Prisma.Decimal | null }[]>`
+            SELECT SUM(oi.quantity * oi.unitPrice) AS sales, SUM(oi.quantity * p.costPrice) AS cost
             FROM order_items oi
             JOIN orders o ON o.id = oi.orderId
             JOIN products p ON p.id = oi.productId
             WHERE o.createdAt >= ${range.start}
                 AND o.createdAt < ${range.end}
-                AND o.status NOT IN (${excluded})
+                AND o.status = ${OrderStatus.DELIVERED}
                 AND p.costPrice IS NOT NULL
         `,
     ]);
@@ -99,9 +98,14 @@ const getPeriodStats = async (range: ResolvedRange) => {
         discountGiven += toNumber(row._sum.discountAmount);
     }
 
+    const productSales = toNumber(profitRow?.sales);
+    const productCost = toNumber(profitRow?.cost);
+
     return {
         revenue: round(revenue),
-        netProfit: round(toNumber(profitRow?.profit)),
+        netProfit: round(productSales - productCost),
+        productSales: round(productSales),
+        productCost: round(productCost),
         orders,
         averageOrderValue: validOrders ? round(validTotal / validOrders) : 0,
         newCustomers,
@@ -135,7 +139,7 @@ const getSummary = async (query: DateRangeQuery) => {
     };
 };
 
-type SalesChartRow = { bucket: string; orders: bigint; validOrders: Prisma.Decimal; revenue: Prisma.Decimal };
+type SalesChartRow = { bucket: string; orders: bigint; deliveredOrders: Prisma.Decimal; revenue: Prisma.Decimal };
 
 const LOCAL_CREATED_AT = Prisma.raw(`DATE_ADD(createdAt, INTERVAL ${STORE_UTC_OFFSET_MS / 60_000} MINUTE)`);
 
@@ -169,14 +173,13 @@ const listBuckets = (from: string, to: string, unit: GroupBy) => {
 const getSalesChart = async (query: SalesChartQuery) => {
     const range = resolveRange(query);
     const unit = query.groupBy;
-    const excluded = Prisma.join(EXCLUDED_REVENUE_STATUSES);
 
     const rows = await prisma.$queryRaw<SalesChartRow[]>`
         SELECT
             o.bucket,
             COUNT(*) AS orders,
-            SUM(CASE WHEN o.status NOT IN (${excluded}) THEN 1 ELSE 0 END) AS validOrders,
-            SUM(CASE WHEN o.status NOT IN (${excluded}) THEN o.total ELSE 0 END) AS revenue
+            SUM(CASE WHEN o.status = ${OrderStatus.DELIVERED} THEN 1 ELSE 0 END) AS deliveredOrders,
+            SUM(CASE WHEN o.status = ${OrderStatus.DELIVERED} THEN o.total ELSE 0 END) AS revenue
         FROM (
             SELECT ${BUCKET_SQL[unit]} AS bucket, status, total
             FROM orders
@@ -193,13 +196,13 @@ const getSalesChart = async (query: SalesChartQuery) => {
         points: listBuckets(range.from, range.to, unit).map((date) => {
             const row = byBucket.get(date);
             const revenue = toNumber(row?.revenue);
-            const validOrders = toNumber(row?.validOrders);
+            const deliveredOrders = toNumber(row?.deliveredOrders);
 
             return {
                 date,
                 orders: Number(row?.orders ?? 0),
                 revenue: round(revenue),
-                averageOrderValue: validOrders ? round(revenue / validOrders) : 0,
+                averageOrderValue: deliveredOrders ? round(revenue / deliveredOrders) : 0,
             };
         }),
     };
@@ -249,7 +252,7 @@ const getOverview = async (query: DateRangeQuery) => {
         }),
         prisma.orderItem.groupBy({
             by: ["productId"],
-            where: { productId: { not: null }, order: { createdAt, status: { notIn: EXCLUDED_REVENUE_STATUSES } } },
+            where: { productId: { not: null }, order: { createdAt, status: OrderStatus.DELIVERED } },
             _sum: { lineTotal: true, quantity: true },
         }),
         prisma.order.findMany({
@@ -297,6 +300,14 @@ const getOverview = async (query: DateRangeQuery) => {
         }),
     ]);
 
+    const [tasks, delivery, customers, sources, inventory] = await Promise.all([
+        getTasks(),
+        getDelivery(range),
+        getCustomers(range),
+        getSources(range),
+        getInventory(),
+    ]);
+
     const productIds = itemGroups.map((group) => group.productId).filter((id): id is string => !!id);
     const products = await prisma.product.findMany({
         where: { id: { in: productIds } },
@@ -338,10 +349,9 @@ const getOverview = async (query: DateRangeQuery) => {
                 share: totalOrders ? round((row._count._all / totalOrders) * 100, 1) : 0,
             }))
             .sort((a, b) => b.orders - a.orders),
-        topCategories: [...categoryRevenue]
-            .map(([name, revenue]) => ({ name, revenue: round(revenue) }))
-            .sort((a, b) => b.revenue - a.revenue)
-            .slice(0, OVERVIEW_LIST_LIMIT),
+        topCategories: topWithOthers(
+            [...categoryRevenue].map(([name, revenue]) => ({ name, revenue })).sort((a, b) => b.revenue - a.revenue),
+        ),
         districts: [
             ...topDistricts.map((row) => ({ district: row.district, orders: row._count._all })),
             ...(otherDistricts ? [{ district: "Others", orders: otherDistricts }] : []),
@@ -369,11 +379,30 @@ const getOverview = async (query: DateRangeQuery) => {
             })),
         },
         activeCoupons: coupons.map((coupon) => ({ ...coupon, discountValue: toNumber(coupon.discountValue) })),
+        tasks,
+        delivery,
+        customers,
+        sources,
+        inventory,
     };
+};
+
+const topWithOthers = (rows: { name: string; revenue: number }[]) => {
+    const others = rows.slice(OVERVIEW_LIST_LIMIT).reduce((sum, row) => sum + row.revenue, 0);
+    return [
+        ...rows.slice(0, OVERVIEW_LIST_LIMIT).map((row) => ({ name: row.name, revenue: round(row.revenue) })),
+        ...(others ? [{ name: "Others", revenue: round(others) }] : []),
+    ];
+};
+
+const getTrafficReport = async (query: DateRangeQuery) => {
+    const range = resolveRange(query);
+    return getTraffic(range, previousRange(range));
 };
 
 export const dashboardService = {
     getSummary,
     getSalesChart,
     getOverview,
+    getTraffic: getTrafficReport,
 };

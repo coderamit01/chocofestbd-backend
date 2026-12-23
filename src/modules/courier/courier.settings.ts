@@ -43,7 +43,16 @@ export const loadCourierSettings = async (): Promise<StoredCourierSettings> => {
     return settings;
 };
 
-const reveal = (sealed: string) => (sealed ? decryptSecret(sealed) : "");
+const reveal = (sealed: string) => {
+    if (!sealed) return "";
+    try {
+        return decryptSecret(sealed);
+    } catch {
+        return "";
+    }
+};
+
+const readable = (sealed: string) => !!reveal(sealed);
 
 /** Decrypted credentials, for server-side calls only. Never send these to the browser. */
 export const courierCredentials = async () => {
@@ -79,14 +88,14 @@ export const toCourierSettingsView = (settings: StoredCourierSettings) => {
         autoUpdateStatus: settings.autoUpdateStatus,
         pathao: {
             ...pathao,
-            clientSecretSaved: !!clientSecret,
-            passwordSaved: !!password,
+            clientSecretSaved: readable(clientSecret),
+            passwordSaved: readable(password),
             webhookUrl: courierWebhookUrl("pathao"),
             webhookSecret: reveal(webhookSecret),
         },
         steadfast: {
             ...steadfast,
-            secretKeySaved: !!secretKey,
+            secretKeySaved: readable(secretKey),
             webhookUrl: courierWebhookUrl("steadfast"),
             webhookToken: reveal(webhookToken),
         },
@@ -104,12 +113,14 @@ export const saveCourierSettings = async (payload: UpdateCourierSettingsPayload,
         pathao: {
             ...current.pathao,
             ...pathao,
+            webhookSecret: readable(current.pathao.webhookSecret) ? current.pathao.webhookSecret : encryptSecret(newWebhookSecret()),
             ...(clientSecret && { clientSecret: encryptSecret(clientSecret) }),
             ...(password && { password: encryptSecret(password) }),
         },
         steadfast: {
             ...current.steadfast,
             ...steadfast,
+            webhookToken: readable(current.steadfast.webhookToken) ? current.steadfast.webhookToken : encryptSecret(newWebhookSecret()),
             ...(secretKey && { secretKey: encryptSecret(secretKey) }),
         },
     };

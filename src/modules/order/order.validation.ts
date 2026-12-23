@@ -196,9 +196,12 @@ const orderFilterFields = {
 const validDateRange = <T extends { from?: string | undefined; to?: string | undefined }>(data: T) =>
     !(data.from && data.to && data.from > data.to);
 
+export const ORDER_GROUPS = ["today", "confirm", "ship", "courier", "unpaid", "lost"] as const;
+
 export const getAllOrdersQuerySchema = paginationQuerySchema
     .extend({
         status: z.enum(OrderStatus, { error: "Invalid order status" }).optional(),
+        group: z.enum(ORDER_GROUPS, { error: "Invalid order group" }).optional(),
         ...orderFilterFields,
         sort: sortQuery,
     })
@@ -399,7 +402,8 @@ export type UpdatePaymentStatusPayload = z.infer<typeof updatePaymentStatusSchem
 export type UpdateAdminNotePayload = z.infer<typeof updateAdminNoteSchema>;
 export type OrderSortOption = (typeof orderSortOptions)[number];
 export type OrderCountsQuery = z.infer<typeof orderCountsQuerySchema>;
-export type OrderFilters = OrderCountsQuery & { status?: GetAllOrdersQuery["status"] };
+export type OrderFilters = OrderCountsQuery & { status?: GetAllOrdersQuery["status"]; group?: GetAllOrdersQuery["group"] };
+export type OrderGroup = (typeof ORDER_GROUPS)[number];
 export type GetPaymentsQuery = z.infer<typeof getPaymentsQuerySchema>;
 export type PaymentVerificationStatus = (typeof PAYMENT_VERIFICATION_STATUSES)[number];
 export type RejectPaymentPayload = z.infer<typeof rejectPaymentSchema>;

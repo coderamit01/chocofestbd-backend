@@ -31,6 +31,19 @@ export const dashboardController = {
         });
     }),
 
+    getTraffic: catchAsync(async (req: Request, res: Response) => {
+        const query = dateRangeQuerySchema.parse(req.query);
+        const result = await dashboardService.getTraffic(query);
+
+        res.setHeader("Cache-Control", "no-store");
+        sendResponse(res, {
+            statusCode: 200,
+            success: true,
+            message: "Store traffic retrieved successfully",
+            data: result,
+        });
+    }),
+
     getOverview: catchAsync(async (req: Request, res: Response) => {
         const query = dateRangeQuerySchema.parse(req.query);
         const result = await dashboardService.getOverview(query);

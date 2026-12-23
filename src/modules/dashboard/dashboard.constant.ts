@@ -16,3 +16,6 @@ export const GROUP_BY_VALUES = ["hour", "day", "week", "month"] as const;
 export const MAX_HOURLY_RANGE_DAYS = 31;
 export const OVERVIEW_LIST_LIMIT = 5;
 export type GroupBy = (typeof GROUP_BY_VALUES)[number];
+export const RETURNS_WINDOW_DAYS = 7;
+export const SLOW_MOVER_DAYS = 30;
+export const TRAFFIC_CACHE_MS = 10 * 60 * 1000;

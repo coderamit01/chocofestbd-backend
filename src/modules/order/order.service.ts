@@ -18,6 +18,7 @@ import type {
     GetPaymentsQuery,
     OrderCountsQuery,
     OrderFilters,
+    OrderGroup,
     PaymentVerificationStatus,
     RecordRefundPayload,
     RejectPaymentPayload,
@@ -698,7 +699,6 @@ const toInvoice = (order: InvoiceOrder & { invoiceNumber: string }, { store, log
 
 const PAYMENT_REJECTED_NOTE = "Payment rejected";
 const REFUND_NOTE = /^Refund ৳(\d+(?:\.\d+)?) recorded/;
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const percentChange = (current: number, previous: number) =>
     previous === 0 ? null : Math.round(((current - previous) / previous) * 1000) / 10;
@@ -727,10 +727,35 @@ const orderSearchFilter = (searchTerm: string): Prisma.OrderWhereInput => {
     };
 };
 
+const LIVE_STATUSES = { notIn: [OrderStatus.CANCELLED, OrderStatus.RETURNED] };
+
+const todayRange = () => {
+    const gte = new Date(`${new Date(Date.now() + BD_OFFSET_MS).toISOString().slice(0, 10)}T00:00:00${BD_OFFSET}`);
+    return { gte, lt: new Date(gte.getTime() + DAY_MS) };
+};
+
+const orderGroupWhere = (group: OrderGroup): Prisma.OrderWhereInput => {
+    switch (group) {
+        case "today":
+            return { createdAt: todayRange() };
+        case "confirm":
+            return { status: OrderStatus.PENDING };
+        case "ship":
+            return { status: { in: [OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.PACKED] } };
+        case "courier":
+            return { status: OrderStatus.SHIPPED };
+        case "unpaid":
+            return { status: LIVE_STATUSES, paymentStatus: PaymentStatus.UNPAID };
+        case "lost":
+            return { status: { in: [OrderStatus.CANCELLED, OrderStatus.RETURNED] } };
+    }
+};
+
 const buildOrderWhere = (filters: OrderFilters): Prisma.OrderWhereInput => {
     const createdAt = buildDateFilter(filters.from, filters.to);
 
     return {
+        ...(filters.group && { AND: [orderGroupWhere(filters.group)] }),
         ...(filters.status && { status: filters.status }),
         ...(filters.paymentStatus && { paymentStatus: filters.paymentStatus }),
         ...(filters.paymentMethod && { paymentMethod: filters.paymentMethod }),
@@ -1527,29 +1552,30 @@ export const orderService = {
     },
 
     getOrderSummary: async () => {
-        const now = Date.now();
-        const countBy = (createdAt?: Prisma.DateTimeFilter) =>
-            prisma.order.groupBy({ by: ["status"], ...(createdAt && { where: { createdAt } }), _count: { _all: true } });
+        const today = todayRange();
+        const sumOf = (where: Prisma.OrderWhereInput) => prisma.order.aggregate({ where, _count: { _all: true }, _sum: { total: true } });
 
-        const [totals, current, previous] = await Promise.all([
-            countBy(),
-            countBy({ gte: new Date(now - WEEK_MS) }),
-            countBy({ gte: new Date(now - 2 * WEEK_MS), lt: new Date(now - WEEK_MS) }),
+        const [todayLive, todayAll, confirm, ship, packed, courier, unpaid, lost, all] = await Promise.all([
+            sumOf({ createdAt: today, status: LIVE_STATUSES }),
+            prisma.order.count({ where: { createdAt: today } }),
+            sumOf(orderGroupWhere("confirm")),
+            prisma.order.count({ where: orderGroupWhere("ship") }),
+            prisma.order.count({ where: { status: OrderStatus.PACKED } }),
+            sumOf(orderGroupWhere("courier")),
+            sumOf(orderGroupWhere("unpaid")),
+            prisma.order.count({ where: orderGroupWhere("lost") }),
+            prisma.order.count(),
         ]);
 
-        const pick = (groups: typeof totals, status?: OrderStatus) =>
-            groups.filter((group) => !status || group.status === status).reduce((sum, group) => sum + group._count._all, 0);
-
-        const metric = (status?: OrderStatus) => ({
-            value: pick(totals, status),
-            change: percentChange(pick(current, status), pick(previous, status)),
-        });
+        const value = (result: Awaited<ReturnType<typeof sumOf>>) => Number(result._sum.total ?? 0);
 
         return {
-            total: metric(),
-            pending: metric(OrderStatus.PENDING),
-            shipped: metric(OrderStatus.SHIPPED),
-            delivered: metric(OrderStatus.DELIVERED),
+            today: { orders: todayAll, sales: value(todayLive) },
+            confirm: { orders: confirm._count._all, value: value(confirm) },
+            ship: { orders: ship, packed },
+            courier: { orders: courier._count._all, value: value(courier) },
+            unpaid: { orders: unpaid._count._all, value: value(unpaid) },
+            lost: { orders: lost, share: all ? Math.round((lost / all) * 100) : 0 },
         };
     },
 
